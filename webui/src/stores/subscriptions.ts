@@ -131,7 +131,7 @@ function createSubscriptionsStore(): SubscriptionsStore {
       await acquireSlot()
       try {
         const res = await api<NodePreview>(
-          `/api/admin/subscriptions/${encodeURIComponent(id)}/nodes`,
+          `/api/admin/subscriptions/${encodeURIComponent(id)}/nodes${force ? '?refresh=1' : ''}`,
           { silent: true },
         )
         setPreviews(p => ({ ...p, [id]: {

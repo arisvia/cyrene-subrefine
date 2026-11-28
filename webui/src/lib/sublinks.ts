@@ -38,7 +38,9 @@ export function deliveryUrl(id: string, token: string, target: DeliveryTarget, o
   const q = new URLSearchParams({ token, target })
   if (opts.full) {
     q.set('full', '1')
-    if (opts.inbounds?.length) q.set('inbounds', opts.inbounds.join(','))
+    if (opts.inbounds !== undefined) {
+      q.set('inbounds', opts.inbounds.length ? opts.inbounds.join(',') : 'none')
+    }
     if (opts.ipv6 !== undefined) q.set('ipv6', opts.ipv6 ? '1' : '0')
   }
   return `${location.origin}/s/${encodeURIComponent(id)}?${q.toString()}`

@@ -7,7 +7,7 @@ export type BadgeTone =
 
 /** Canonical protocol ids produced by internal/core/model. */
 export type Protocol =
-  | 'shadowsocks' | 'vmess' | 'vless' | 'trojan' | 'hysteria2' | 'wireguard' | 'anytls'
+  | 'shadowsocks' | 'vmess' | 'vless' | 'trojan' | 'hysteria2' | 'tuic' | 'wireguard' | 'anytls'
 
 export type PipelineType = 'deduplicate' | 'filter' | 'rename' | 'decorate' | 'sort' | 'flag'
 
@@ -19,14 +19,21 @@ export interface ProxyNode {
   password?: string
   uuid?: string
   method?: string
+  plugin?: string
+  plugin_opts?: Record<string, string>
+  alter_id?: number
+  cipher?: string
   network?: string
   path?: string
   host?: string
   headers?: Record<string, string>
   service_name?: string
+  max_early_data?: number
+  early_data_header?: string
   security?: string
   server_name?: string
   insecure?: boolean
+  disable_sni?: boolean
   alpn?: string[]
   fingerprint?: string
   public_key?: string
@@ -37,12 +44,18 @@ export interface ProxyNode {
   down_mbps?: number
   obfs_type?: string
   obfs_pass?: string
+  ports?: string
+  hop_interval?: string
+  congestion_control?: string
+  udp_relay_mode?: string
+  zero_rtt_handshake?: boolean
   private_key?: string
   peer_public_key?: string
   pre_shared_key?: string
   local_addr?: string[]
   mtu?: number
   reserved?: number[]
+  udp?: boolean
   detour?: string
   extra?: Record<string, string>
 }
@@ -56,6 +69,7 @@ export interface PipelineStep {
   types?: Protocol[]
   fingerprint?: string
   detour?: string
+  insecure?: boolean
   by?: 'tag' | 'protocol'
   order?: 'asc' | 'desc'
   flag_mode?: 'add' | 'remove' | 'normalize'
@@ -89,6 +103,7 @@ export interface Subscription {
   token: string
   keys?: SubKeyRef[]
   sources: string[]
+  user_agent?: string
   pipeline: PipelineStep[]
   enabled: boolean
   created_at: number
@@ -119,6 +134,8 @@ export interface SubscriptionInfo {
 /** One source's own numbers with the URL they came from. */
 export interface SourceInfo extends SubscriptionInfo {
   source: string
+  nodes?: number
+  error?: string
 }
 
 export interface NodePreview {
@@ -143,7 +160,7 @@ export interface AdminInfo {
 }
 
 /** Shorthand spellings users type; resolved server-side by the pipeline alias table. */
-export const PROTOCOLS: Protocol[] = ['shadowsocks', 'vmess', 'vless', 'trojan', 'hysteria2', 'wireguard', 'anytls']
+export const PROTOCOLS: Protocol[] = ['shadowsocks', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'wireguard', 'anytls']
 
 export const PROTOCOL_LABELS: Record<Protocol, string> = {
   shadowsocks: 'Shadowsocks',
@@ -151,6 +168,7 @@ export const PROTOCOL_LABELS: Record<Protocol, string> = {
   vless: 'VLESS',
   trojan: 'Trojan',
   hysteria2: 'Hysteria2',
+  tuic: 'TUIC',
   wireguard: 'WireGuard',
   anytls: 'AnyTLS',
 }
@@ -161,6 +179,7 @@ export const PROTOCOL_TONES: Record<Protocol, BadgeTone> = {
   vless: 'indigo',
   trojan: 'amber',
   hysteria2: 'rose',
+  tuic: 'cyan',
   wireguard: 'teal',
   anytls: 'green',
 }

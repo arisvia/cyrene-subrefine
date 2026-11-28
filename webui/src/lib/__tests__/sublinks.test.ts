@@ -14,4 +14,12 @@ describe('deliveryUrl', () => {
   it('offers exactly the three targets the server negotiates', () => {
     expect(DELIVERY_OPTIONS.map(o => o.target)).toEqual(['sing-box', 'clash', 'uri'])
   })
+
+  it('encodes explicit empty inbounds as none while preserving omitted default', () => {
+    const omitted = deliveryUrl('hk', 't', 'sing-box', { full: true })
+    expect(omitted).not.toContain('inbounds=')
+
+    const empty = deliveryUrl('hk', 't', 'sing-box', { full: true, inbounds: [] })
+    expect(empty).toContain('inbounds=none')
+  })
 })

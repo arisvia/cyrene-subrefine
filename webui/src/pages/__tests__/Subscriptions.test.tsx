@@ -75,4 +75,26 @@ describe('Subscriptions page', () => {
       expect(chip).toBeTruthy()
     })
   })
+
+  it('masks tokens on subscription cards and skips previewing disabled subscriptions', async () => {
+    const secretTok = '1234567890abcdef1234567890abcdef'
+    const disabled: Subscription = { ...hk, id: 'off', name: 'OffSub', token: secretTok, enabled: false }
+    const fetchMock = vi.fn().mockImplementation((path: string) => {
+      if (String(path).includes('/nodes')) return Promise.resolve(json({ id: 'off', count: 0, nodes: [] }))
+      return Promise.resolve(json([disabled]))
+    })
+    global.fetch = fetchMock
+
+    render(() => (
+      <MemoryRouter>
+        <Route path="*" component={Subscriptions} />
+      </MemoryRouter>
+    ))
+
+    await waitFor(() => expect(screen.getByText('OffSub')).toBeTruthy())
+    expect(screen.queryByText(`key: ${secretTok}`)).toBeNull()
+    expect(screen.getByText('key: 12345678…cdef')).toBeTruthy()
+    const nodeCalls = fetchMock.mock.calls.filter(c => String(c[0]).includes('/nodes'))
+    expect(nodeCalls).toHaveLength(0)
+  })
 })

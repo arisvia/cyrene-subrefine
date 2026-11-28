@@ -176,6 +176,25 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
                   </div>
                 </Show>
 
+                <Show when={step.type === 'decorate'}>
+                  <div class="mt-2 flex items-center gap-2 pl-[9.5rem]">
+                    <span class="text-[11px] font-medium text-faint shrink-0">{t('pipeline.field.insecure')}</span>
+                    <div class="w-48">
+                      <Select
+                        size="sm"
+                        ariaLabel={t('pipeline.field.insecure')}
+                        value={step.insecure === undefined ? '' : step.insecure ? 'true' : 'false'}
+                        options={[
+                          { value: '', label: t('pipeline.insecureKeep') },
+                          { value: 'true', label: t('pipeline.insecureTrue') },
+                          { value: 'false', label: t('pipeline.insecureFalse') },
+                        ]}
+                        onChange={v => patch(index(), { insecure: v === '' ? undefined : v === 'true' })}
+                      />
+                    </div>
+                  </div>
+                </Show>
+
                 <div class="mt-1.5 pl-[9.5rem] text-[11px] text-faint">
                   {t(`pipeline.desc.${step.type}`)}
                 </div>

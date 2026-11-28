@@ -8,7 +8,7 @@ import {
 } from '@/components/ui'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
-import { formatBytes, formatExpiry, timeAgo, timeUnitsFor } from '@/lib/format'
+import { formatBytes, formatExpiry, maskKey, timeAgo, timeUnitsFor } from '@/lib/format'
 import { DELIVERY_OPTIONS, type DeliveryTarget } from '@/lib/sublinks'
 import { SubscriptionEditor } from '@/components/subscriptions/SubscriptionEditor'
 import { DeliveryModal } from '@/components/subscriptions/DeliveryModal'
@@ -46,7 +46,7 @@ const Subscriptions: Component = () => {
   // per loaded list. on() keeps the handler untracked so resolved previews
   // never re-trigger this loop, and the store caps upstream concurrency.
   createEffect(on(() => store.subs(), list => {
-    for (const s of list) void store.runPreview(s.id)
+    for (const s of list) if (s.enabled) void store.runPreview(s.id)
   }))
 
   const closeOverlays = () => {
@@ -181,7 +181,7 @@ const Subscriptions: Component = () => {
                           </div>
                           <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint font-mono">
                             <span>{t('subs.sourcesCount', { count: (sub.sources ?? []).length })}</span>
-                            <span>key: {sub.token}</span>
+                            <span>key: {maskKey(sub.token)}</span>
                             <Show when={sub.updated_at}>
                               <span>{t('subs.lastUpdated', {
                                 time: timeAgo(new Date(sub.updated_at * 1000).toISOString(), timeUnitsFor(t)),

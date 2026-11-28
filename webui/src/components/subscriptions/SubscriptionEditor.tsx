@@ -54,7 +54,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
   // Expanding a key's node list needs the preview; the store dedupes and
   // single-flights it, so calling on every expand is cheap.
   createEffect(() => {
-    if (expandedRef() !== null && props.initial) void subs.runPreview(props.initial.id)
+    if (expandedRef() !== null && props.initial?.enabled) void subs.runPreview(props.initial.id)
   })
 
   const attachable = createMemo(() =>
@@ -113,6 +113,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
       keys: refs().map(r => ({ id: r.id, disabled: (r.disabled ?? []).filter(Boolean) })),
       token: keysPool.byId(refs()[0]?.id ?? '')?.token ?? draft().token.trim(),
       sources: sources(),
+      user_agent: draft().user_agent?.trim() || undefined,
       pipeline: pipeline(),
     })
   }
@@ -206,7 +207,9 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
               {r => {
                 const key = () => keysPool.byId(r.id)
                 const stale = createMemo(() => {
-                  const known = new Set(subs.preview(props.initial?.id ?? '').ids)
+                  const p = subs.preview(props.initial?.id ?? '')
+                  if (p.loading || p.error || !p.ids.length) return 0
+                  const known = new Set(p.ids)
                   return (r.disabled ?? []).filter(d => !known.has(d)).length
                 })
                 return (
@@ -298,6 +301,17 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
           <div class="pt-1 text-[11px] text-faint tabular-nums">{t('subs.sourcesCount', { count: sources().length })}</div>
         </Field>
 
+        <Field label={t('subs.userAgent')} hint={t('subs.userAgentHint')}>
+          <Input
+            size="sm"
+            class="font-mono text-xs"
+            value={draft().user_agent ?? ''}
+            placeholder={t('subs.userAgentPlaceholder')}
+            ariaLabel={t('subs.userAgent')}
+            onInput={v => setDraft({ ...draft(), user_agent: v })}
+          />
+        </Field>
+
         <Show when={editing() && (subs.preview(props.initial!.id).sources?.length ?? 0) > 0}>
           <div class="rounded-control border border-glass-border/60 bg-surface-inset/30 p-2.5 space-y-1">
             <div class="text-xs text-muted">{t('subs.sourceInfo')}</div>
@@ -307,15 +321,19 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
                 return (
                   <div class="flex items-baseline justify-between gap-2 text-[11px] font-mono">
                     <span class="truncate text-faint" title={s.source}>{s.source.replace(/^https?:\/\//, '').slice(0, 42)}</span>
-                    <span class="shrink-0 text-muted">
-                      <Show when={s.expire}>{t('subs.expires')} {formatExpiry(s.expire)}</Show>
-                      {' '}
-                      <Show when={(s.total ?? 0) > 0} fallback={
-                        <Show when={used > 0}>{t('subs.trafficUsed')} {formatBytes(used)}</Show>
-                      }>
-                        {t('subs.trafficLeft')} {formatBytes((s.total ?? 0) - used)} / {formatBytes(s.total)}
-                      </Show>
-                    </span>
+                    <Show when={!s.error} fallback={
+                      <span class="shrink-0 truncate max-w-64 text-danger" title={s.error}>{s.error}</span>
+                    }>
+                      <span class="shrink-0 text-muted">
+                        <Show when={s.expire}>{t('subs.expires')} {formatExpiry(s.expire)}</Show>
+                        {' '}
+                        <Show when={(s.total ?? 0) > 0} fallback={
+                          <Show when={used > 0}>{t('subs.trafficUsed')} {formatBytes(used)}</Show>
+                        }>
+                          {t('subs.trafficLeft')} {formatBytes((s.total ?? 0) - used)} / {formatBytes(s.total)}
+                        </Show>
+                      </span>
+                    </Show>
                   </div>
                 )
               }}

@@ -174,4 +174,14 @@ describe('subscriptions store', () => {
     expect(paths.filter(p => p.endsWith('/nodes'))).toHaveLength(2)
     expect(store.preview('boom').error).toContain('upstream failed')
   })
+
+  it('passes refresh=1 when force-refreshing a preview', async () => {
+    const store = useSubscriptionsStore()
+    const fetchMock = vi.fn().mockResolvedValue(json({ id: 'hk', count: 1, nodes: nodes('a') }))
+    global.fetch = fetchMock
+
+    await store.runPreview('hk', true)
+
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/admin/subscriptions/hk/nodes?refresh=1')
+  })
 })

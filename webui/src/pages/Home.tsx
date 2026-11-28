@@ -24,10 +24,12 @@ const Home: Component = () => {
   // fan-out, or each resolved/failed preview re-requests every subscription.
   // The store caps concurrent previews at two; the loop here just enqueues.
   createEffect(on(() => subs.subs(), list => {
-    for (const s of list) void subs.runPreview(s.id)
+    for (const s of list) if (s.enabled) void subs.runPreview(s.id)
   }))
 
   const totals = subs.totals
+  const previewLoading = createMemo(() =>
+    subs.loading() || subs.subs().some(s => s.enabled && subs.preview(s.id).loading))
 
   const nodeMix = createMemo(() => {
     const counts = new Map<Protocol, number>()
@@ -90,7 +92,7 @@ const Home: Component = () => {
           </span>
           <div class="min-w-0">
             <div class="text-xl font-semibold text-foreground tabular-nums leading-none">
-              {subs.subs().length && !nodeMix().nodes && subs.loading()
+              {subs.subs().length && !nodeMix().nodes && previewLoading()
                 ? <Skeleton class="h-5 w-10" />
                 : formatNumber(nodeMix().nodes)}
             </div>
