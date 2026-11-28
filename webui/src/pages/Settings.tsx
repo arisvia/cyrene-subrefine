@@ -1,10 +1,16 @@
 import { type Component, For } from 'solid-js'
-import { useI18n, setLocale, type Locale } from '@/i18n'
+import { useI18n, setLocale, type Locale, type I18nKey } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
-import { useThemeStore, THEME_COLOR_OPTIONS } from '@/stores/theme'
-import { Badge, Button, Card, PageHeader, SegmentedControl, IconGlobe, IconMoon, IconSun, IconTrash } from '@/components/ui'
-import { toast } from '@/lib/toast'
+import { useThemeStore, THEME_COLOR_OPTIONS, type ThemeColorId } from '@/stores/theme'
+import { Badge, Button, Card, PageHeader, Segmented, IconGlobe, IconMoon, IconSun, IconTrash, toast } from 'cyrene-ui'
 import { formatVersion } from '@/lib/format'
+
+const THEME_COLOR_I18N: Record<ThemeColorId, { name: I18nKey; desc: I18nKey }> = {
+  indigo: { name: 'settings.appearance.themeColorIndigo', desc: 'settings.appearance.themeColorIndigoDesc' },
+  cyan: { name: 'settings.appearance.themeColorCyan', desc: 'settings.appearance.themeColorCyanDesc' },
+  mint: { name: 'settings.appearance.themeColorMint', desc: 'settings.appearance.themeColorMintDesc' },
+  violet: { name: 'settings.appearance.themeColorViolet', desc: 'settings.appearance.themeColorVioletDesc' },
+}
 
 const Settings: Component = () => {
   const { t, locale } = useI18n()
@@ -26,7 +32,7 @@ const Settings: Component = () => {
 
           <div class="flex flex-wrap items-center justify-between gap-3">
             <span class="text-xs text-muted">{t('settings.theme')}</span>
-            <SegmentedControl
+            <Segmented
               value={theme.mode()}
               onChange={mode => theme.setMode(mode)}
               options={[
@@ -55,8 +61,8 @@ const Settings: Component = () => {
                     >
                       <span class={`h-7 w-7 shrink-0 rounded-lg bg-gradient-to-br ${option.gradient}`} />
                       <span class="min-w-0">
-                        <span class="block text-xs font-medium truncate">{t(option.nameKey)}</span>
-                        <span class="block text-[11px] text-faint truncate">{t(option.descKey)}</span>
+                        <span class="block text-xs font-medium truncate">{t(THEME_COLOR_I18N[option.id].name)}</span>
+                        <span class="block text-[11px] text-faint truncate">{t(THEME_COLOR_I18N[option.id].desc)}</span>
                       </span>
                     </button>
                   )
@@ -70,7 +76,7 @@ const Settings: Component = () => {
               <IconGlobe size={13} />
               {t('settings.language')}
             </span>
-            <SegmentedControl value={locale()} onChange={setLocale} options={localeOptions} />
+            <Segmented value={locale()} onChange={setLocale} options={localeOptions} />
           </div>
         </Card>
 

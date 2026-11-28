@@ -7,12 +7,16 @@ import type { ProxyNode } from '@/types/domain'
 setLocale('zh-CN')
 
 const copied = vi.hoisted((): string[] => [])
-vi.mock('@/lib/clipboard', () => ({
-  copyToClipboard: (text: string) => {
-    copied.push(text)
-    return Promise.resolve(true)
-  },
-}))
+vi.mock('cyrene-ui', async importOriginal => {
+  const actual = await importOriginal<typeof import('cyrene-ui')>()
+  return {
+    ...actual,
+    copyToClipboard: (text: string) => {
+      copied.push(text)
+      return Promise.resolve(true)
+    },
+  }
+})
 
 const alpha: ProxyNode = {
   tag: 'Alpha', type: 'shadowsocks', server: '1.2.3.4', port: 8389,

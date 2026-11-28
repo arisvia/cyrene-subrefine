@@ -5,9 +5,8 @@ import { useSubscriptionsStore } from '@/stores/subscriptions'
 import {
   Badge, Button, Card, Empty, IconButton, Input, PageHeader, Skeleton,
   IconEdit, IconEye, IconSparkles, IconSearch, IconTrash, IconZap, IconLink,
-} from '@/components/ui'
-import { confirm } from '@/lib/confirm'
-import { toast } from '@/lib/toast'
+  modal, toast,
+} from 'cyrene-ui'
 import { formatBytes, formatExpiry, maskKey, timeAgo, timeUnitsFor } from '@/lib/format'
 import { DELIVERY_OPTIONS, type DeliveryTarget } from '@/lib/sublinks'
 import { SubscriptionEditor } from '@/components/subscriptions/SubscriptionEditor'
@@ -99,7 +98,7 @@ const Subscriptions: Component = () => {
   }
 
   const remove = async (sub: Subscription) => {
-    const ok = await confirm({
+    const ok = await modal.confirm({
       title: t('common.confirmDelete'),
       message: t('subs.deleteConfirm', { name: sub.name || sub.id }),
       variant: 'danger',

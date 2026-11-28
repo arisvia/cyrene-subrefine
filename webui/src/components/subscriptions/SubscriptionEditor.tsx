@@ -1,9 +1,7 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
-import { Alert, Button, Checkbox, Field, Input, Modal, Select, Textarea, Toggle } from '@/components/ui'
+import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Switch, Textarea, copyToClipboard, toast } from 'cyrene-ui'
 import { formatBytes, formatExpiry, maskKey } from '@/lib/format'
-import { copyToClipboard } from '@/lib/clipboard'
-import { toast } from '@/lib/toast'
 import { deliveryUrl } from '@/lib/sublinks'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useKeysStore } from '@/stores/keys'
@@ -146,7 +144,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
         </Show>
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label={t('common.id')}>
+          <FormField label={t('common.id')}>
             <Input
               value={draft().id}
               disabled={editing()}
@@ -154,25 +152,25 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
               ariaLabel={t('common.id')}
               onInput={v => setDraft({ ...draft(), id: v })}
             />
-          </Field>
-          <Field label={t('common.name')}>
+          </FormField>
+          <FormField label={t('common.name')}>
             <Input
               value={draft().name}
               placeholder={draft().id || t('common.name')}
               ariaLabel={t('common.name')}
               onInput={v => setDraft({ ...draft(), name: v })}
             />
-          </Field>
-          <Field label={t('subs.status')}>
+          </FormField>
+          <FormField label={t('subs.status')}>
             <div class="flex items-center gap-3 h-9">
-              <Toggle
+              <Switch
                 ariaLabel={t('subs.status')}
                 checked={draft().enabled}
                 onChange={v => setDraft({ ...draft(), enabled: v })}
               />
               <span class="text-sm text-muted">{draft().enabled ? t('common.enabled') : t('common.disabled')}</span>
             </div>
-          </Field>
+          </FormField>
         </div>
 
         <Show when={overwrites()}>
@@ -289,7 +287,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
           </div>
         </div>
 
-        <Field label={t('subs.sources')} hint={t('subs.sourcesHint')}>
+        <FormField label={t('subs.sources')} hint={t('subs.sourcesHint')}>
           <Textarea
             rows={5}
             class="font-mono text-xs leading-relaxed resize-y"
@@ -299,9 +297,9 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
             onInput={setSourcesText}
           />
           <div class="pt-1 text-[11px] text-faint tabular-nums">{t('subs.sourcesCount', { count: sources().length })}</div>
-        </Field>
+        </FormField>
 
-        <Field label={t('subs.userAgent')} hint={t('subs.userAgentHint')}>
+        <FormField label={t('subs.userAgent')} hint={t('subs.userAgentHint')}>
           <Input
             size="sm"
             class="font-mono text-xs"
@@ -310,7 +308,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
             ariaLabel={t('subs.userAgent')}
             onInput={v => setDraft({ ...draft(), user_agent: v })}
           />
-        </Field>
+        </FormField>
 
         <Show when={editing() && (subs.preview(props.initial!.id).sources?.length ?? 0) > 0}>
           <div class="rounded-control border border-glass-border/60 bg-surface-inset/30 p-2.5 space-y-1">

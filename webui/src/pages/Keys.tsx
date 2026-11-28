@@ -4,10 +4,8 @@ import { useKeysStore } from '@/stores/keys'
 import {
   Badge, Button, Card, Empty, IconButton, Input, PageHeader, Skeleton,
   IconCheck, IconClipboard, IconClose, IconEdit, IconEye, IconKey, IconRotateCcw, IconTrash,
-} from '@/components/ui'
-import { confirm } from '@/lib/confirm'
-import { toast } from '@/lib/toast'
-import { copyToClipboard } from '@/lib/clipboard'
+  modal, toast, copyToClipboard,
+} from 'cyrene-ui'
 import { maskKey } from '@/lib/format'
 import { deliveryUrl } from '@/lib/sublinks'
 import type { AdminKey } from '@/types/domain'
@@ -48,7 +46,7 @@ const KeysPage: Component = () => {
   }
 
   const rotate = async (k: AdminKey) => {
-    const ok = await confirm({
+    const ok = await modal.confirm({
       title: t('keys.rotate'),
       message: t('keys.rotateConfirm', { name: k.name, count: k.in_use.length }),
       variant: 'warning',
@@ -68,7 +66,7 @@ const KeysPage: Component = () => {
 
   const remove = async (k: AdminKey) => {
     const attached = k.in_use.length > 0
-    const ok = await confirm({
+    const ok = await modal.confirm({
       title: t('keys.delete'),
       message: attached
         ? t('keys.deleteConfirmUsed', { name: k.name, count: k.in_use.length })

@@ -2,7 +2,7 @@ import { type Component, For, Show } from 'solid-js'
 import { useI18n } from '@/i18n'
 import {
   Badge, Button, Checkbox, IconButton, Input, Select, IconChevronDown, IconChevronUp, IconSparkles, IconTrash,
-} from '@/components/ui'
+} from 'cyrene-ui'
 import {
   FINGERPRINTS, PROTOCOLS, PROTOCOL_LABELS,
   type PipelineStep, type PipelineType, type Protocol,

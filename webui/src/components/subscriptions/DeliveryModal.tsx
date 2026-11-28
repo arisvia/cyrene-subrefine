@@ -1,11 +1,9 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
-import { Button, Modal, SegmentedControl, Checkbox, IconClipboard } from '@/components/ui'
+import { Button, Modal, Segmented, Checkbox, IconClipboard, copyToClipboard, toast } from 'cyrene-ui'
 import { DELIVERY_OPTIONS, deliveryUrl, type DeliveryTarget } from '@/lib/sublinks'
 import { useTemplatesStore } from '@/stores/templates'
 import { useKeysStore } from '@/stores/keys'
-import { copyToClipboard } from '@/lib/clipboard'
-import { toast } from '@/lib/toast'
 import { maskKey } from '@/lib/format'
 import type { FamilyOptions, Subscription } from '@/types/domain'
 
@@ -127,7 +125,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
         <div class="space-y-4">
           <div>
             <div class="pb-1.5 text-xs text-muted">{t('delivery.format')}</div>
-            <SegmentedControl
+            <Segmented
               class="w-full"
               value={target()}
               onChange={chooseTarget}
@@ -138,7 +136,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
           <Show when={(props.sub!.keys?.length ?? 0) > 1}>
             <div>
               <div class="pb-1.5 text-xs text-muted">{t('delivery.key')}</div>
-              <SegmentedControl
+              <Segmented
                 class="w-full"
                 value={keyId()}
                 onChange={setKeyId}
@@ -154,7 +152,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
             <div class="space-y-3 border-t border-border/60 pt-3">
               <div>
                 <div class="pb-1.5 text-xs text-muted">{t('delivery.shape')}</div>
-                <SegmentedControl
+                <Segmented
                   class="w-full"
                   value={full() ? '1' : '0'}
                   onChange={toggleFull}

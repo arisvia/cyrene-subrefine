@@ -5,9 +5,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import {
   Badge, Button, Card, Empty, PageHeader, Skeleton, IconSparkles, IconLayers, IconZap, IconLink, IconSettings,
-} from '@/components/ui'
-import { copyToClipboard } from '@/lib/clipboard'
-import { toast } from '@/lib/toast'
+  copyToClipboard, toast,
+} from 'cyrene-ui'
 import { formatNumber, formatVersion, timeAgo, timeUnitsFor } from '@/lib/format'
 import { DELIVERY_OPTIONS, deliveryUrl } from '@/lib/sublinks'
 import { PROTOCOL_LABELS, PROTOCOL_TONES, type Protocol } from '@/types/domain'

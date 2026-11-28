@@ -1,8 +1,6 @@
 import { type Component, For, Show, createMemo, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
-import { Badge, Button, Empty, IconButton, Input, Modal, Skeleton, IconClipboard, IconRotateCcw } from '@/components/ui'
-import { toast } from '@/lib/toast'
-import { copyToClipboard } from '@/lib/clipboard'
+import { Badge, Button, Empty, IconButton, Input, Modal, Skeleton, IconClipboard, IconRotateCcw, toast, copyToClipboard } from 'cyrene-ui'
 import { PROTOCOL_LABELS, PROTOCOL_TONES, type ProxyNode } from '@/types/domain'
 
 export interface NodePreviewModalProps {

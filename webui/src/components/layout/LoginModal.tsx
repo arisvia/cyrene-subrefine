@@ -3,7 +3,8 @@
 import { createSignal, Show, type Component } from 'solid-js'
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from '@/i18n'
-import { SubrefineLogo, Input, Button, Alert, IconKey } from '@/components/ui'
+import { Input, Button, Alert, IconKey } from 'cyrene-ui'
+import { SubrefineLogo } from '@/components/ui/SubrefineLogo'
 import { ThemeToggle, LanguageToggle } from './Sidebar'
 
 export const LoginModal: Component = () => {

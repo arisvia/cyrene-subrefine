@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.test.{ts,tsx}'],
     server: {
       deps: {
-        inline: [/solid-js/, /@solidjs\/(router|testing-library)/],
+        inline: [/solid-js/, /@solidjs\/(router|testing-library)/, /cyrene-ui/],
       },
     },
   },

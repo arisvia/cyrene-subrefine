@@ -7,9 +7,10 @@ import { useTemplatesStore } from './stores/templates'
 import { ThemeToggle, LanguageToggle } from './components/layout/Sidebar'
 import { useI18n } from './i18n'
 import {
-  ToastHost, ConfirmDialogHost, SubrefineLogo, Skeleton, Button, IconButton, BackToTop, Badge,
+  Toaster, ModalHost, Skeleton, Button, IconButton, BackToTop, Badge,
   IconHome, IconLayers, IconKey, IconSettings, IconClose, IconMenu, IconLogout, IconZap,
-} from './components/ui'
+} from 'cyrene-ui'
+import { SubrefineLogo } from './components/ui/SubrefineLogo'
 import { LoginModal } from './components/layout/LoginModal'
 import Home from './pages/Home'
 const Subscriptions = lazy(() => import('./pages/Subscriptions'))
@@ -138,8 +139,8 @@ const App: Component = () => {
     return (
       <div class="min-h-screen text-text relative selection:bg-accent/25 app-root-shell bg-bg">
         <div class="app-ambient" aria-hidden="true" />
-        <ToastHost />
-        <ConfirmDialogHost />
+        <Toaster />
+        <ModalHost />
 
         {/* Desktop sidebar */}
         <aside class="hidden md:flex flex-col fixed inset-y-0 left-0 w-(--sidebar-w) z-40 app-sidebar">
