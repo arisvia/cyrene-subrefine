@@ -90,3 +90,22 @@ func TestMergeSubscriptionInfos(t *testing.T) {
 		t.Fatal("silent upstreams must merge to nil")
 	}
 }
+
+func TestIdentityDistinguishesTransportAndReality(t *testing.T) {
+	base := &model.ProxyNode{
+		Tag: "A", Type: model.ProtoVLESS, Server: "1.1.1.1", Port: 443, UUID: "u",
+		Network: model.TransportTCP, Security: model.SecurityReality, PublicKey: "pbk1",
+	}
+	otherPub := base.Clone()
+	otherPub.PublicKey = "pbk2"
+	otherNet := base.Clone()
+	otherNet.Network = model.TransportGRPC
+	otherNet.ServiceName = "svc"
+
+	if base.Identity() == otherPub.Identity() {
+		t.Fatal("different Reality public keys must produce distinct identities")
+	}
+	if base.Identity() == otherNet.Identity() {
+		t.Fatal("different transport networks must produce distinct identities")
+	}
+}

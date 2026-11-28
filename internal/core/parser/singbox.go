@@ -18,16 +18,41 @@ type singboxHeader struct {
 	Tag  string `json:"tag"`
 }
 
+type singboxTLS struct {
+	Enabled    bool     `json:"enabled"`
+	ServerName string   `json:"server_name"`
+	Insecure   bool     `json:"insecure"`
+	DisableSNI bool     `json:"disable_sni"`
+	ALPN       []string `json:"alpn"`
+	UTLS       *struct {
+		Enabled     bool   `json:"enabled"`
+		Fingerprint string `json:"fingerprint"`
+	} `json:"utls"`
+	Reality *struct {
+		Enabled   bool   `json:"enabled"`
+		PublicKey string `json:"public_key"`
+		ShortID   string `json:"short_id"`
+	} `json:"reality"`
+}
+
+type singboxTransport struct {
+	Type                string            `json:"type"`
+	Path                string            `json:"path"`
+	Host                json.RawMessage   `json:"host"`
+	Headers             map[string]string `json:"headers"`
+	ServiceName         string            `json:"service_name"`
+	MaxEarlyData        int               `json:"max_early_data"`
+	EarlyDataHeaderName string            `json:"early_data_header_name"`
+}
+
 // ParseSingbox parses a sing-box config JSON or outbounds array into ProxyNodes.
 func ParseSingbox(data []byte) ([]*model.ProxyNode, error) {
-	// Try parsing full sing-box config with "outbounds" key
 	var root singboxRoot
 	var rawOutbounds []json.RawMessage
 
-	if err := json.Unmarshal(data, &root); err == nil && len(root.Outbounds) > 0 {
+	if err := json.Unmarshal(data, &root); err == nil && (len(root.Outbounds) > 0 || len(root.Endpoints) > 0) {
 		rawOutbounds = root.Outbounds
 	} else {
-		// Try parsing as raw array of outbounds
 		if err := json.Unmarshal(data, &rawOutbounds); err != nil {
 			return nil, fmt.Errorf("invalid sing-box json: %w", err)
 		}
@@ -52,13 +77,10 @@ func ParseSingbox(data []byte) ([]*model.ProxyNode, error) {
 		}
 	}
 
-	// sing-box 1.13.0 moved WireGuard from outbounds to endpoints[]: a
-	// startup tunnel with peers. Those nodes cannot be re-delivered through
-	// the sing-box target (see emitter.SingboxSkipped) but are real proxies
-	// for clash and uri clients, so ingest them.
+	// sing-box 1.13.0 moved WireGuard from outbounds to endpoints[]: ingest them
+	// so clash and uri targets can serve them.
 	for _, raw := range root.Endpoints {
-		node, ok := wireGuardEndpointNode(raw)
-		if ok {
+		if node, ok := wireGuardEndpointNode(raw); ok {
 			nodes = append(nodes, node)
 		}
 	}
@@ -66,9 +88,6 @@ func ParseSingbox(data []byte) ([]*model.ProxyNode, error) {
 	return nodes, nil
 }
 
-// wireGuardEndpointNode rebuilds a ProxyNode from a modern
-// endpoints[] wireguard entry: our single-peer model maps peers[0] as the
-// upstream and the endpoint's own fields as the interface.
 func wireGuardEndpointNode(raw []byte) (*model.ProxyNode, bool) {
 	var ep struct {
 		Type       string   `json:"type"`
@@ -76,6 +95,7 @@ func wireGuardEndpointNode(raw []byte) (*model.ProxyNode, bool) {
 		Address    []string `json:"address"`
 		PrivateKey string   `json:"private_key"`
 		MTU        int      `json:"mtu"`
+		Detour     string   `json:"detour"`
 		Peers      []struct {
 			Address      string  `json:"address"`
 			Port         int     `json:"port"`
@@ -88,10 +108,7 @@ func wireGuardEndpointNode(raw []byte) (*model.ProxyNode, bool) {
 		return nil, false
 	}
 	peer := ep.Peers[0]
-	tag := ep.Tag
-	if tag == "" {
-		tag = peer.Address
-	}
+	tag := firstNonEmpty(ep.Tag, peer.Address)
 
 	return &model.ProxyNode{
 		Tag:          tag,
@@ -104,65 +121,108 @@ func wireGuardEndpointNode(raw []byte) (*model.ProxyNode, bool) {
 		LocalAddr:    ep.Address,
 		MTU:          ep.MTU,
 		Reserved:     peer.Reserved,
+		Detour:       ep.Detour,
 	}, true
+}
+
+func applySingboxTLS(node *model.ProxyNode, tls *singboxTLS, forceEnabled bool) {
+	if tls == nil {
+		return
+	}
+	if !tls.Enabled && !forceEnabled {
+		return
+	}
+	node.Security = model.SecurityTLS
+	node.ServerName = tls.ServerName
+	node.Insecure = tls.Insecure
+	node.DisableSNI = tls.DisableSNI
+	node.ALPN = tls.ALPN
+	if tls.UTLS != nil && (tls.UTLS.Enabled || tls.UTLS.Fingerprint != "") {
+		node.Fingerprint = tls.UTLS.Fingerprint
+	}
+	if tls.Reality != nil && tls.Reality.Enabled {
+		node.Security = model.SecurityReality
+		node.PublicKey = tls.Reality.PublicKey
+		node.ShortID = tls.Reality.ShortID
+	}
+}
+
+func applySingboxTransport(node *model.ProxyNode, tr *singboxTransport) {
+	if tr == nil {
+		return
+	}
+	node.Network = model.NormalizeNetwork(tr.Type)
+	node.Path = tr.Path
+	node.Headers = tr.Headers
+	node.ServiceName = tr.ServiceName
+	node.MaxEarlyData = tr.MaxEarlyData
+	node.EarlyDataHeader = tr.EarlyDataHeaderName
+	if len(tr.Host) > 0 {
+		var s string
+		var arr []string
+		if err := json.Unmarshal(tr.Host, &s); err == nil && s != "" {
+			node.Host = s
+		} else if err := json.Unmarshal(tr.Host, &arr); err == nil && len(arr) > 0 {
+			node.Host = arr[0]
+		}
+	}
+	if node.Host == "" {
+		node.Host = node.HeaderHost()
+	}
+	if node.Network == model.TransportWS && node.MaxEarlyData == 0 && node.Path != "" {
+		cleanPath, ed, edHeader := model.ParseWSPathEarlyData(node.Path)
+		if ed > 0 {
+			node.Path = cleanPath
+			node.MaxEarlyData = ed
+			node.EarlyDataHeader = edHeader
+		}
+	}
 }
 
 func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 	switch proto {
 	case "shadowsocks":
 		var s struct {
-			Tag      string `json:"tag"`
-			Server   string `json:"server"`
-			Port     int    `json:"server_port"`
-			Method   string `json:"method"`
-			Password string `json:"password"`
+			Tag        string `json:"tag"`
+			Server     string `json:"server"`
+			Port       int    `json:"server_port"`
+			Method     string `json:"method"`
+			Password   string `json:"password"`
+			Plugin     string `json:"plugin"`
+			PluginOpts string `json:"plugin_opts"`
+			Detour     string `json:"detour"`
 		}
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return nil, err
 		}
-		return &model.ProxyNode{
+		node := &model.ProxyNode{
 			Tag:      s.Tag,
 			Type:     model.ProtoShadowsocks,
 			Server:   s.Server,
 			Port:     s.Port,
 			Method:   s.Method,
 			Password: s.Password,
-		}, nil
+			Detour:   s.Detour,
+		}
+		if s.Plugin != "" {
+			node.Plugin, node.PluginOpts = model.ParseSIP003Plugin(s.Plugin, s.PluginOpts)
+		}
+		return node, nil
 
 	case "vless":
 		var v struct {
-			Tag     string `json:"tag"`
-			Server  string `json:"server"`
-			Port    int    `json:"server_port"`
-			UUID    string `json:"uuid"`
-			Flow    string `json:"flow"`
-			Network string `json:"network"`
-			TLS     *struct {
-				Enabled    bool     `json:"enabled"`
-				ServerName string   `json:"server_name"`
-				Insecure   bool     `json:"insecure"`
-				ALPN       []string `json:"alpn"`
-				UTLS       *struct {
-					Enabled     bool   `json:"enabled"`
-					Fingerprint string `json:"fingerprint"`
-				} `json:"utls"`
-				Reality *struct {
-					Enabled   bool   `json:"enabled"`
-					PublicKey string `json:"public_key"`
-					ShortID   string `json:"short_id"`
-				} `json:"reality"`
-			} `json:"tls"`
-			Transport *struct {
-				Type        string            `json:"type"`
-				Path        string            `json:"path"`
-				Headers     map[string]string `json:"headers"`
-				ServiceName string            `json:"service_name"`
-			} `json:"transport"`
+			Tag       string            `json:"tag"`
+			Server    string            `json:"server"`
+			Port      int               `json:"server_port"`
+			UUID      string            `json:"uuid"`
+			Flow      string            `json:"flow"`
+			Detour    string            `json:"detour"`
+			TLS       *singboxTLS       `json:"tls"`
+			Transport *singboxTransport `json:"transport"`
 		}
 		if err := json.Unmarshal(raw, &v); err != nil {
 			return nil, err
 		}
-
 		node := &model.ProxyNode{
 			Tag:     v.Tag,
 			Type:    model.ProtoVLESS,
@@ -171,60 +231,25 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			UUID:    v.UUID,
 			Flow:    v.Flow,
 			Network: model.TransportTCP,
+			Detour:  v.Detour,
 		}
-
-		if v.TLS != nil && v.TLS.Enabled {
-			node.Security = model.SecurityTLS
-			node.ServerName = v.TLS.ServerName
-			node.Insecure = v.TLS.Insecure
-			node.ALPN = v.TLS.ALPN
-			if v.TLS.UTLS != nil && v.TLS.UTLS.Enabled {
-				node.Fingerprint = v.TLS.UTLS.Fingerprint
-			}
-			if v.TLS.Reality != nil && v.TLS.Reality.Enabled {
-				node.Security = model.SecurityReality
-				node.PublicKey = v.TLS.Reality.PublicKey
-				node.ShortID = v.TLS.Reality.ShortID
-			}
-		}
-
-		if v.Transport != nil {
-			node.Network = v.Transport.Type
-			node.Path = v.Transport.Path
-			node.Headers = v.Transport.Headers
-			node.ServiceName = v.Transport.ServiceName
-			if v.Transport.Headers != nil && v.Transport.Headers["Host"] != "" {
-				node.Host = v.Transport.Headers["Host"]
-			}
-		}
-
+		applySingboxTLS(node, v.TLS, false)
+		applySingboxTransport(node, v.Transport)
 		return node, nil
 
 	case "trojan":
 		var t struct {
-			Tag      string `json:"tag"`
-			Server   string `json:"server"`
-			Port     int    `json:"server_port"`
-			Password string `json:"password"`
-			TLS      *struct {
-				Enabled    bool     `json:"enabled"`
-				ServerName string   `json:"server_name"`
-				Insecure   bool     `json:"insecure"`
-				ALPN       []string `json:"alpn"`
-				UTLS       *struct {
-					Fingerprint string `json:"fingerprint"`
-				} `json:"utls"`
-			} `json:"tls"`
-			Transport *struct {
-				Type    string            `json:"type"`
-				Path    string            `json:"path"`
-				Headers map[string]string `json:"headers"`
-			} `json:"transport"`
+			Tag       string            `json:"tag"`
+			Server    string            `json:"server"`
+			Port      int               `json:"server_port"`
+			Password  string            `json:"password"`
+			Detour    string            `json:"detour"`
+			TLS       *singboxTLS       `json:"tls"`
+			Transport *singboxTransport `json:"transport"`
 		}
 		if err := json.Unmarshal(raw, &t); err != nil {
 			return nil, err
 		}
-
 		node := &model.ProxyNode{
 			Tag:      t.Tag,
 			Type:     model.ProtoTrojan,
@@ -233,40 +258,50 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			Password: t.Password,
 			Security: model.SecurityTLS,
 			Network:  model.TransportTCP,
+			Detour:   t.Detour,
 		}
-		if t.TLS != nil {
-			node.ServerName = t.TLS.ServerName
-			node.Insecure = t.TLS.Insecure
-			node.ALPN = t.TLS.ALPN
-			if t.TLS.UTLS != nil {
-				node.Fingerprint = t.TLS.UTLS.Fingerprint
-			}
+		applySingboxTLS(node, t.TLS, true)
+		applySingboxTransport(node, t.Transport)
+		return node, nil
+
+	case "anytls":
+		var a struct {
+			Tag      string      `json:"tag"`
+			Server   string      `json:"server"`
+			Port     int         `json:"server_port"`
+			Password string      `json:"password"`
+			Detour   string      `json:"detour"`
+			TLS      *singboxTLS `json:"tls"`
 		}
-		if t.Transport != nil {
-			node.Network = t.Transport.Type
-			node.Path = t.Transport.Path
-			node.Headers = t.Transport.Headers
-			if t.Transport.Headers != nil && t.Transport.Headers["Host"] != "" {
-				node.Host = t.Transport.Headers["Host"]
-			}
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
 		}
+		node := &model.ProxyNode{
+			Tag:      a.Tag,
+			Type:     model.ProtoAnyTLS,
+			Server:   a.Server,
+			Port:     a.Port,
+			Password: a.Password,
+			Security: model.SecurityTLS,
+			Network:  model.TransportTCP,
+			Detour:   a.Detour,
+		}
+		applySingboxTLS(node, a.TLS, true)
 		return node, nil
 
 	case "hysteria2":
 		var h struct {
-			Tag      string `json:"tag"`
-			Server   string `json:"server"`
-			Port     int    `json:"server_port"`
-			Password string `json:"password"`
-			UpMbps   int    `json:"up_mbps"`
-			DownMbps int    `json:"down_mbps"`
-			TLS      *struct {
-				Enabled    bool     `json:"enabled"`
-				ServerName string   `json:"server_name"`
-				Insecure   bool     `json:"insecure"`
-				ALPN       []string `json:"alpn"`
-			} `json:"tls"`
-			Obfs *struct {
+			Tag         string      `json:"tag"`
+			Server      string      `json:"server"`
+			Port        int         `json:"server_port"`
+			ServerPorts []string    `json:"server_ports"`
+			HopInterval string      `json:"hop_interval"`
+			Password    string      `json:"password"`
+			UpMbps      int         `json:"up_mbps"`
+			DownMbps    int         `json:"down_mbps"`
+			Detour      string      `json:"detour"`
+			TLS         *singboxTLS `json:"tls"`
+			Obfs        *struct {
 				Type     string `json:"type"`
 				Password string `json:"password"`
 			} `json:"obfs"`
@@ -274,50 +309,74 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 		if err := json.Unmarshal(raw, &h); err != nil {
 			return nil, err
 		}
-
+		ports := strings.Join(h.ServerPorts, ",")
+		port := h.Port
+		if port <= 0 && ports != "" {
+			port = firstPortFromRange(ports)
+		}
 		node := &model.ProxyNode{
-			Tag:      h.Tag,
-			Type:     model.ProtoHysteria2,
-			Server:   h.Server,
-			Port:     h.Port,
-			Password: h.Password,
-			UpMbps:   h.UpMbps,
-			DownMbps: h.DownMbps,
-			Security: model.SecurityTLS,
+			Tag:         h.Tag,
+			Type:        model.ProtoHysteria2,
+			Server:      h.Server,
+			Port:        port,
+			Ports:       ports,
+			HopInterval: h.HopInterval,
+			Password:    h.Password,
+			UpMbps:      h.UpMbps,
+			DownMbps:    h.DownMbps,
+			Security:    model.SecurityTLS,
+			Detour:      h.Detour,
 		}
-		if h.TLS != nil {
-			node.ServerName = h.TLS.ServerName
-			node.Insecure = h.TLS.Insecure
-			node.ALPN = h.TLS.ALPN
-		}
-		if h.Obfs != nil {
+		applySingboxTLS(node, h.TLS, true)
+		if h.Obfs != nil && h.Obfs.Type != "" && h.Obfs.Type != "none" {
 			node.ObfsType = h.Obfs.Type
 			node.ObfsPass = h.Obfs.Password
 		}
 		return node, nil
 
+	case "tuic":
+		var tc struct {
+			Tag               string      `json:"tag"`
+			Server            string      `json:"server"`
+			Port              int         `json:"server_port"`
+			UUID              string      `json:"uuid"`
+			Password          string      `json:"password"`
+			CongestionControl string      `json:"congestion_control"`
+			UDPRelayMode      string      `json:"udp_relay_mode"`
+			ZeroRTTHandshake  bool        `json:"zero_rtt_handshake"`
+			Detour            string      `json:"detour"`
+			TLS               *singboxTLS `json:"tls"`
+		}
+		if err := json.Unmarshal(raw, &tc); err != nil {
+			return nil, err
+		}
+		node := &model.ProxyNode{
+			Tag:               tc.Tag,
+			Type:              model.ProtoTUIC,
+			Server:            tc.Server,
+			Port:              tc.Port,
+			UUID:              tc.UUID,
+			Password:          tc.Password,
+			Security:          model.SecurityTLS,
+			CongestionControl: tc.CongestionControl,
+			UDPRelayMode:      tc.UDPRelayMode,
+			ZeroRTTHandshake:  tc.ZeroRTTHandshake,
+			Detour:            tc.Detour,
+		}
+		applySingboxTLS(node, tc.TLS, true)
+		return node, nil
+
 	case "vmess":
 		var vm struct {
-			Tag      string `json:"tag"`
-			Server   string `json:"server"`
-			Port     int    `json:"server_port"`
-			UUID     string `json:"uuid"`
-			AlterId  int    `json:"alter_id"`
-			Security string `json:"security"`
-			TLS      *struct {
-				Enabled    bool     `json:"enabled"`
-				ServerName string   `json:"server_name"`
-				Insecure   bool     `json:"insecure"`
-				ALPN       []string `json:"alpn"`
-				UTLS       *struct {
-					Fingerprint string `json:"fingerprint"`
-				} `json:"utls"`
-			} `json:"tls"`
-			Transport *struct {
-				Type    string            `json:"type"`
-				Path    string            `json:"path"`
-				Headers map[string]string `json:"headers"`
-			} `json:"transport"`
+			Tag       string            `json:"tag"`
+			Server    string            `json:"server"`
+			Port      int               `json:"server_port"`
+			UUID      string            `json:"uuid"`
+			AlterId   int               `json:"alter_id"`
+			Security  string            `json:"security"`
+			Detour    string            `json:"detour"`
+			TLS       *singboxTLS       `json:"tls"`
+			Transport *singboxTransport `json:"transport"`
 		}
 		if err := json.Unmarshal(raw, &vm); err != nil {
 			return nil, err
@@ -328,25 +387,13 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			Server:  vm.Server,
 			Port:    vm.Port,
 			UUID:    vm.UUID,
+			AlterID: vm.AlterId,
+			Cipher:  vm.Security,
 			Network: model.TransportTCP,
+			Detour:  vm.Detour,
 		}
-		if vm.TLS != nil && vm.TLS.Enabled {
-			node.Security = model.SecurityTLS
-			node.ServerName = vm.TLS.ServerName
-			node.Insecure = vm.TLS.Insecure
-			node.ALPN = vm.TLS.ALPN
-			if vm.TLS.UTLS != nil {
-				node.Fingerprint = vm.TLS.UTLS.Fingerprint
-			}
-		}
-		if vm.Transport != nil {
-			node.Network = vm.Transport.Type
-			node.Path = vm.Transport.Path
-			node.Headers = vm.Transport.Headers
-			if vm.Transport.Headers != nil && vm.Transport.Headers["Host"] != "" {
-				node.Host = vm.Transport.Headers["Host"]
-			}
-		}
+		applySingboxTLS(node, vm.TLS, false)
+		applySingboxTransport(node, vm.Transport)
 		return node, nil
 
 	case "wireguard":
@@ -360,6 +407,7 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			LocalAddr    []string `json:"local_address"`
 			MTU          int      `json:"mtu"`
 			Reserved     []uint8  `json:"reserved"`
+			Detour       string   `json:"detour"`
 		}
 		if err := json.Unmarshal(raw, &wg); err != nil {
 			return nil, err
@@ -375,6 +423,7 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			LocalAddr:    wg.LocalAddr,
 			MTU:          wg.MTU,
 			Reserved:     wg.Reserved,
+			Detour:       wg.Detour,
 		}, nil
 	}
 	return nil, fmt.Errorf("unsupported sing-box outbound protocol: %s", strings.ToLower(proto))

@@ -102,19 +102,32 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 		nodeProxies []any
 		nodeNames   []string
 	)
+	list, _ := doc["proxies"].([]any)
+	used := map[string]int{}
+	for _, p := range list {
+		if m, ok := p.(map[string]any); ok {
+			if name, _ := m["name"].(string); name != "" && name != markerPrefix {
+				used[name] = 1
+			}
+		}
+	}
 	for _, n := range nodes {
-		p, err := ToClashProxy(n)
+		if n == nil {
+			continue
+		}
+		cpy := n.Clone()
+		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
+		p, err := ToClashProxy(cpy)
 		if err != nil || p == nil {
 			continue
 		}
 		nodeProxies = append(nodeProxies, p)
-		nodeNames = append(nodeNames, n.Tag)
+		nodeNames = append(nodeNames, cpy.Tag)
 	}
 	if len(nodeProxies) == 0 {
 		return nil, ErrNoDeliverableNodes
 	}
 
-	list, _ := doc["proxies"].([]any)
 	rendered := make([]any, 0, len(list)+len(nodeProxies))
 	for _, p := range list {
 		m, ok := p.(map[string]any)
@@ -136,7 +149,7 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 		if !isList {
 			continue
 		}
-		expanded, err := expandMarkerList(refs, nodeNames, t.regexes)
+		expanded, err := expandMarkerList(refs, nodeNames, t.regexes, "DIRECT")
 		if err != nil {
 			return nil, err
 		}

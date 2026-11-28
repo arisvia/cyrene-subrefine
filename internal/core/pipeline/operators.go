@@ -81,6 +81,7 @@ var protoAliases = map[string]string{
 	"wireguard":   model.ProtoWireGuard,
 	"anytls":      model.ProtoAnyTLS,
 	"at":          model.ProtoAnyTLS,
+	"tuic":        model.ProtoTUIC,
 }
 
 func normalizeProtocol(s string) (string, bool) {

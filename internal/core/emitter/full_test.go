@@ -357,3 +357,57 @@ func TestClashFullRenderIPv6(t *testing.T) {
 		t.Fatalf("dns.ipv6 must also be false:\n%s", out)
 	}
 }
+
+func TestFullTemplatesDeduplicateTagsAndClashDirectFallback(t *testing.T) {
+	dupNodes := []*model.ProxyNode{
+		{Tag: "HK-01", Type: model.ProtoShadowsocks, Server: "1.1.1.1", Port: 8388, Method: "aes-128-gcm", Password: "p"},
+		{Tag: "HK-01", Type: model.ProtoShadowsocks, Server: "2.2.2.2", Port: 8388, Method: "aes-128-gcm", Password: "p"},
+	}
+
+	// Singbox full template disambiguates duplicate tags & respects lowercase "direct" fallback.
+	sbTmpl, err := LoadSingboxTemplate([]byte(`{
+	  "outbounds": [
+	    {"type": "direct", "tag": "direct"},
+	    {"type": "direct", "tag": "@subrefine"},
+	    {"type": "urltest", "tag": "Auto", "outbounds": ["@subrefine"]},
+	    {"type": "urltest", "tag": "JP", "outbounds": ["@subrefine:(?i)(JP)"]}
+	  ]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sbOut, err := sbTmpl.Render(dupNodes, allOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sbStr := string(sbOut)
+	if !strings.Contains(sbStr, `"tag": "HK-01 (2)"`) {
+		t.Fatalf("singbox duplicate tag not disambiguated:\n%s", sbStr)
+	}
+	if strings.Contains(sbStr, `"Direct"`) || !strings.Contains(sbStr, `"direct"`) {
+		t.Fatalf("singbox zero-match fallback ignored template direct tag:\n%s", sbStr)
+	}
+
+	// Clash full template zero-match falls back to uppercase DIRECT, never "Direct".
+	clTmpl, err := LoadClashFullTemplate([]byte(`proxies:
+  - name: "@subrefine"
+proxy-groups:
+  - name: TW
+    type: select
+    proxies: ["@subrefine:(?i)(TW)"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clOut, err := clTmpl.Render(dupNodes, allOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clStr := string(clOut)
+	if !strings.Contains(clStr, "HK-01 (2)") {
+		t.Fatalf("clash duplicate tag not disambiguated:\n%s", clStr)
+	}
+	if !strings.Contains(clStr, "- DIRECT") || strings.Contains(clStr, "- Direct") {
+		t.Fatalf("clash zero-match fallback must be DIRECT:\n%s", clStr)
+	}
+}

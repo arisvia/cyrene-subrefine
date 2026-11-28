@@ -16,7 +16,7 @@ func ParseSubscription(data []byte) ([]*model.ProxyNode, error) {
 }
 
 func parseSubscription(data []byte, depth int) ([]*model.ProxyNode, error) {
-	trimmed := bytes.TrimSpace(data)
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF}))
 	if len(trimmed) == 0 {
 		return nil, nil
 	}

@@ -32,11 +32,11 @@ func detectISO2(tag string) string {
 			return e.code
 		}
 	}
-	// Short abbreviations only fire as standalone ALL-CAPS tokens, so "US"
-	// matches "US-01"/"LA 03" but the lowercase "no"/"in"/"us" inside ordinary
-	// English words never triggers a flag.
+	// Short abbreviations only fire on whole ALL-CAPS tokens of 2-3 letters,
+	// so "US"/"LA" match "US-01"/"LA 03" without slicing longer words like
+	// "VULTR" ("VUL"+"TR") or "PLAZA" ("PLA"+"ZA") into false country codes.
 	for _, w := range wordRE.FindAllString(tag, -1) {
-		if w != strings.ToUpper(w) {
+		if len(w) < 2 || len(w) > 3 || w != strings.ToUpper(w) {
 			continue
 		}
 		if code, ok := flagAbbr[strings.ToLower(w)]; ok {
@@ -46,7 +46,7 @@ func detectISO2(tag string) string {
 	return ""
 }
 
-var wordRE = regexp.MustCompile(`[A-Za-z]{2,3}`)
+var wordRE = regexp.MustCompile(`[A-Za-z]+`)
 
 // flagEmoji renders an ISO 3166-1 alpha-2 code as a flag; "" for anything else.
 func flagEmoji(code string) string {

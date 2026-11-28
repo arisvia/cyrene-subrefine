@@ -28,6 +28,9 @@ func TestFlagDetect(t *testing.T) {
 		{"thinking 01", ""},
 		{"Server No.1", ""},
 		{"premium line", ""},
+		{"PLAZA-01", ""},
+		{"VULTR-JP", "JP"},
+		{"USABLE-HK", "HK"},
 		{"", ""},
 	}
 	for _, c := range cases {

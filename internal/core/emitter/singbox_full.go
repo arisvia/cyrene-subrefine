@@ -104,19 +104,37 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 		nodeOutbounds []any
 		nodeTags      []string
 	)
+	list, _ := doc["outbounds"].([]any)
+	used := map[string]int{}
+	directTag := ""
+	for _, ob := range list {
+		if m, ok := ob.(map[string]any); ok {
+			tag, _ := m["tag"].(string)
+			if tag != "" && tag != markerPrefix {
+				used[tag] = 1
+				if tp, _ := m["type"].(string); tp == "direct" && directTag == "" {
+					directTag = tag
+				}
+			}
+		}
+	}
 	for _, n := range nodes {
-		ob, err := ToSingboxOutbound(n)
+		if n == nil || n.Type == model.ProtoWireGuard {
+			continue
+		}
+		cpy := n.Clone()
+		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
+		ob, err := ToSingboxOutbound(cpy)
 		if err != nil || ob == nil {
 			continue
 		}
 		nodeOutbounds = append(nodeOutbounds, ob)
-		nodeTags = append(nodeTags, n.Tag)
+		nodeTags = append(nodeTags, cpy.Tag)
 	}
 	if len(nodeOutbounds) == 0 {
 		return nil, ErrNoDeliverableNodes
 	}
 
-	list, _ := doc["outbounds"].([]any)
 	rendered := make([]any, 0, len(list)+len(nodeOutbounds))
 	for _, ob := range list {
 		m, ok := ob.(map[string]any)
@@ -129,7 +147,7 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 			continue
 		}
 		if refs, ok := m["outbounds"].([]any); ok {
-			expanded, err := expandMarkerList(refs, nodeTags, t.regexes)
+			expanded, err := expandMarkerList(refs, nodeTags, t.regexes, directTag)
 			if err != nil {
 				return nil, err
 			}

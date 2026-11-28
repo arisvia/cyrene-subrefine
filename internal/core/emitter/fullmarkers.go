@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -13,9 +14,8 @@ import (
 //
 //	"@subrefine"            all delivered node names
 //	"@subrefine:<regex>"    node names matching regex (substring search);
-//	                        zero matches falls back to all nodes so the
-//	                        referencing group stays loadable
-
+//	                        zero matches falls back to the client's direct
+//	                        tag so the referencing group stays loadable
 const markerPrefix = "@subrefine"
 
 var markerPrefixBytes = []byte(markerPrefix)
@@ -27,6 +27,28 @@ var markerPrefixBytes = []byte(markerPrefix)
 var ErrNoDeliverableNodes = errors.New("no deliverable nodes for full config")
 
 type markerRegexes map[string]*regexp.Regexp
+
+// ensureUniqueTag returns tag unchanged when unused, or appends " (2)", " (3)"...
+// when a duplicate tag is encountered so sing-box/Clash never reject duplicate tags.
+func ensureUniqueTag(used map[string]int, tag string) string {
+	if tag == "" {
+		tag = "node"
+	}
+	if used[tag] == 0 {
+		used[tag] = 1
+		return tag
+	}
+	n := used[tag] + 1
+	for {
+		cand := tag + " (" + strconv.Itoa(n) + ")"
+		if used[cand] == 0 {
+			used[tag] = n
+			used[cand] = 1
+			return cand
+		}
+		n++
+	}
+}
 
 // collectMarker compiles (and caches) the regex behind one marker string.
 func (m markerRegexes) collectMarker(s string) error {
@@ -46,7 +68,10 @@ func (m markerRegexes) collectMarker(s string) error {
 
 // expandMarkerList rewrites a group's name list, replacing marker entries
 // with concrete node names while preserving order and literal entries.
-func expandMarkerList(refs []any, nodeNames []string, rx markerRegexes) ([]any, error) {
+func expandMarkerList(refs []any, nodeNames []string, rx markerRegexes, directFallback string) ([]any, error) {
+	if directFallback == "" {
+		directFallback = "Direct"
+	}
 	out := make([]any, 0, len(refs))
 	for _, ref := range refs {
 		s, ok := ref.(string)
@@ -72,24 +97,22 @@ func expandMarkerList(refs []any, nodeNames []string, rx markerRegexes) ([]any, 
 			}
 		}
 		if matched == 0 {
-			// When a region filter matches zero nodes, sing-box rejects an
-			// empty outbounds list (FATAL: missing tags). Instead of dumping
-			// all unrelated nodes into the group (defeating grouping), fall
-			// back to "Direct" (compatible mode). Avoid duplicate if Direct
-			// is already an explicit member.
+			// When a region filter matches zero nodes, clients reject an empty
+			// group list. Fall back to the template's direct tag without
+			// dumping unrelated region nodes into the group.
 			alreadyDirect := false
 			for _, o := range out {
-				if o == "Direct" {
+				if o == directFallback {
 					alreadyDirect = true
 					break
 				}
 			}
 			if !alreadyDirect {
-				out = append(out, "Direct")
+				out = append(out, directFallback)
 			}
 		}
 	}
-	// Deduplicate preserving order (e.g. static "Direct" after a fallback "Direct").
+	// Deduplicate preserving order (e.g. static fallback after an auto-inserted one).
 	seen := make(map[any]bool, len(out))
 	deduped := make([]any, 0, len(out))
 	for _, item := range out {

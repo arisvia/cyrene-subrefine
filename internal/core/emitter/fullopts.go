@@ -19,8 +19,9 @@ type FullOptions struct {
 	// values: "mixed", "tun", "tproxy". Inbounds whose kind is not listed are
 	// dropped; any other (custom) inbound is always kept.
 	Inbounds []string
-	// IPv6, when non-nil, forces the config's IPv6 posture: true => prefer
-	// IPv6, false => IPv4-only. nil leaves the template's own setting intact.
+	// IPv6, when non-nil, forces the config's IPv6 posture: true => dual-stack
+	// (sing-box prefer_ipv4, Clash ipv6: true), false => IPv4-only. nil leaves
+	// the template's own setting intact.
 	IPv6 *bool
 }
 
