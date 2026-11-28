@@ -26,10 +26,14 @@ func resolveFull(r *http.Request) (want bool, inbounds []string, ipv6 *bool) {
 	if !want {
 		return
 	}
-	if ib := q.Get("inbounds"); ib != "" {
-		for _, s := range strings.Split(ib, ",") {
-			if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
-				inbounds = append(inbounds, s)
+	if q.Has("inbounds") {
+		ib := q.Get("inbounds")
+		inbounds = []string{}
+		if ib != "" && !strings.EqualFold(strings.TrimSpace(ib), "none") {
+			for _, s := range strings.Split(ib, ",") {
+				if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+					inbounds = append(inbounds, s)
+				}
 			}
 		}
 	}

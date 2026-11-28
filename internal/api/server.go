@@ -152,6 +152,7 @@ func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Requ
 		http.Error(w, `{"error":"storage unavailable"}`, http.StatusInternalServerError)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var sub storage.Subscription
 	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid subscription body")
@@ -232,6 +233,9 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusConflict, "subscription is disabled")
 		return
 	}
+	if r.URL.Query().Get("refresh") == "1" && s.subManager != nil {
+		s.subManager.Invalidate(id)
+	}
 
 	nodes, err := s.subManager.GetSubscription(id, sub.Token)
 	if err != nil {
@@ -278,10 +282,22 @@ func DetectTarget(r *http.Request) string {
 	}
 
 	ua := strings.ToLower(r.Header.Get("User-Agent"))
-	if strings.Contains(ua, "sing-box") || strings.Contains(ua, "box") {
+	if strings.Contains(ua, "sing-box") ||
+		strings.Contains(ua, "nekobox") ||
+		strings.Contains(ua, "nekoray") ||
+		strings.Contains(ua, "hiddify") ||
+		strings.Contains(ua, "karing") ||
+		strings.HasPrefix(ua, "sfa/") ||
+		strings.HasPrefix(ua, "sfi/") ||
+		strings.HasPrefix(ua, "sfm/") ||
+		strings.HasPrefix(ua, "sft/") {
 		return TargetSingbox
 	}
-	if strings.Contains(ua, "clash") || strings.Contains(ua, "mihomo") || strings.Contains(ua, "meta") {
+	if strings.Contains(ua, "clash") ||
+		strings.Contains(ua, "mihomo") ||
+		strings.Contains(ua, "stash") ||
+		strings.Contains(ua, "flclash") ||
+		strings.Contains(ua, "metacubex") {
 		return TargetClash
 	}
 

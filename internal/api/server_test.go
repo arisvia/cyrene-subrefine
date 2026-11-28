@@ -197,4 +197,47 @@ func TestAPIServer(t *testing.T) {
 			t.Fatalf("expected no-store shell, got Cache-Control %q", cc)
 		}
 	})
+
+	t.Run("DetectTarget Distinguishes Real Clients From Generic UAs", func(t *testing.T) {
+		cases := []struct {
+			ua   string
+			want string
+		}{
+			{"SFI/1.11.0 (iOS)", api.TargetSingbox},
+			{"NekoBox/Android/1.3", api.TargetSingbox},
+			{"Clash.Meta/1.18", api.TargetClash},
+			{"Dropbox/1.0", api.TargetURI},
+			{"MetaMask/10.0", api.TargetURI},
+		}
+		for _, tc := range cases {
+			req := httptest.NewRequest(http.MethodGet, "/s/sub1", nil)
+			req.Header.Set("User-Agent", tc.ua)
+			if got := api.DetectTarget(req); got != tc.want {
+				t.Fatalf("DetectTarget(%q) = %q, want %q", tc.ua, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("Preview Refresh Query Invalidates Cache", func(t *testing.T) {
+		store, err := storage.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Save(&storage.Subscription{ID: "sub1", Token: "tok123", Enabled: true, Sources: []string{"ss://YWVzLTEyOC1nY206cA==@1.1.1.1:8388#A"}}); err != nil {
+			t.Fatal(err)
+		}
+		mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123", nodes: mockSM.nodes}
+		srv := api.NewServer(cfg, mock, store, nil).Handler()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions/sub1/nodes?refresh=1", nil)
+		req.Header.Set("Authorization", "Bearer my_admin_secret")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+		}
+		if len(mock.invalidated) != 1 || mock.invalidated[0] != "sub1" {
+			t.Fatalf("refresh=1 did not invalidate cache: %v", mock.invalidated)
+		}
+	})
 }

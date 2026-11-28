@@ -28,7 +28,7 @@ var (
 )
 
 type PipelineStep struct {
-	Type        string   `json:"type"` // rename, filter, deduplicate, decorate, sort
+	Type        string   `json:"type"` // rename, filter, deduplicate, decorate, sort, flag
 	Pattern     string   `json:"pattern,omitempty"`
 	Repl        string   `json:"repl,omitempty"`
 	Include     string   `json:"include,omitempty"`
@@ -36,6 +36,7 @@ type PipelineStep struct {
 	Types       []string `json:"types,omitempty"`       // filter: protocol allow-list
 	Fingerprint string   `json:"fingerprint,omitempty"` // decorate
 	Detour      string   `json:"detour,omitempty"`      // decorate
+	Insecure    *bool    `json:"insecure,omitempty"`    // decorate
 	By          string   `json:"by,omitempty"`          // sort: tag | protocol
 	Order       string   `json:"order,omitempty"`       // sort: asc | desc
 	FlagMode    string   `json:"flag_mode,omitempty"`   // flag: add | remove | normalize
@@ -69,6 +70,7 @@ type Subscription struct {
 	Token     string         `json:"token"`
 	Keys      []SubKeyRef    `json:"keys,omitempty"`
 	Sources   []string       `json:"sources"` // URLs or local nodes
+	UserAgent string         `json:"user_agent,omitempty"`
 	Pipeline  []PipelineStep `json:"pipeline"`
 	Enabled   bool           `json:"enabled"`
 	CreatedAt int64          `json:"created_at"`
@@ -350,6 +352,48 @@ func atomicWrite(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
+func cloneSubscription(sub *Subscription) *Subscription {
+	if sub == nil {
+		return nil
+	}
+	cpy := *sub
+	if len(sub.Keys) > 0 {
+		cpy.Keys = make([]SubKeyRef, len(sub.Keys))
+		for i, k := range sub.Keys {
+			cpy.Keys[i] = SubKeyRef{
+				ID:       k.ID,
+				Disabled: append([]string(nil), k.Disabled...),
+			}
+		}
+	}
+	if len(sub.Sources) > 0 {
+		cpy.Sources = append([]string(nil), sub.Sources...)
+	}
+	if len(sub.Pipeline) > 0 {
+		cpy.Pipeline = make([]PipelineStep, len(sub.Pipeline))
+		for i, step := range sub.Pipeline {
+			s := step
+			if len(step.Types) > 0 {
+				s.Types = append([]string(nil), step.Types...)
+			}
+			if step.Insecure != nil {
+				b := *step.Insecure
+				s.Insecure = &b
+			}
+			cpy.Pipeline[i] = s
+		}
+	}
+	return &cpy
+}
+
+func cloneKey(k *DeliveryKey) *DeliveryKey {
+	if k == nil {
+		return nil
+	}
+	cpy := *k
+	return &cpy
+}
+
 func (s *Store) Get(id string) (*Subscription, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -358,13 +402,18 @@ func (s *Store) Get(id string) (*Subscription, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return sub, nil
+	return cloneSubscription(sub), nil
 }
 
 func (s *Store) List() []*Subscription {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.listLocked()
+	raw := s.listLocked()
+	out := make([]*Subscription, len(raw))
+	for i, sub := range raw {
+		out[i] = cloneSubscription(sub)
+	}
+	return out
 }
 
 // listLocked returns subscriptions in creation order; callers hold the lock.
@@ -415,7 +464,7 @@ func (s *Store) Save(sub *Subscription) error {
 	if err != nil {
 		return err
 	}
-	s.subs[sub.ID] = sub
+	s.subs[sub.ID] = cloneSubscription(sub)
 	if err := s.save(); err != nil {
 		return err
 	}
@@ -451,7 +500,8 @@ func (s *Store) Authenticate(subID, token string) (*Subscription, *DeliveryKey, 
 	}
 	for i := range sub.Keys {
 		if sub.Keys[i].ID == match.ID {
-			return sub, match, &sub.Keys[i], nil
+			subCopy := cloneSubscription(sub)
+			return subCopy, cloneKey(match), &subCopy.Keys[i], nil
 		}
 	}
 	return nil, nil, nil, ErrUnauthorized
@@ -460,7 +510,12 @@ func (s *Store) Authenticate(subID, token string) (*Subscription, *DeliveryKey, 
 func (s *Store) ListKeys() []*DeliveryKey {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.listKeysLocked()
+	raw := s.listKeysLocked()
+	out := make([]*DeliveryKey, len(raw))
+	for i, k := range raw {
+		out[i] = cloneKey(k)
+	}
+	return out
 }
 
 // listKeysLocked returns keys in creation order; callers hold the lock.
@@ -486,7 +541,7 @@ func (s *Store) GetKey(id string) (*DeliveryKey, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	return k, nil
+	return cloneKey(k), nil
 }
 
 // KeyUsage lists subscription ids attaching this key, sorted for stable UI.
@@ -549,7 +604,7 @@ func (s *Store) SaveKey(k *DeliveryKey) error {
 		k.CreatedAt = now
 	}
 	k.UpdatedAt = now
-	s.keys[k.ID] = k
+	s.keys[k.ID] = cloneKey(k)
 
 	if err := s.saveKeys(); err != nil {
 		return err

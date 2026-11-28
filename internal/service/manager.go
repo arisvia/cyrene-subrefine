@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,15 +24,17 @@ var (
 	ErrDisabled     = errors.New("subscription is disabled")
 )
 
+const maxConcurrentSourceFetches = 4
+
 type cacheItem struct {
 	nodes     []*model.ProxyNode
 	fetchedAt time.Time
 	// def pins the cache to the exact subscription definition it was built
-	// from, so editing sources or the pipeline takes effect on the next request
-	// instead of waiting out the TTL.
+	// from, so editing sources, user-agent or the pipeline takes effect on the
+	// next request instead of waiting out the TTL.
 	def string
 	// info is the merged account metadata (expiry/traffic) of the same fetch;
-	// sources keeps each upstream's own numbers for the console.
+	// sources keeps each upstream's own numbers and diagnostics for the console.
 	info    *model.SubscriptionInfo
 	sources []*model.SourceInfo
 }
@@ -40,9 +44,10 @@ type cacheItem struct {
 // the cached node set at request time instead.
 func fingerprint(sub *storage.Subscription) string {
 	data, err := json.Marshal(struct {
-		Sources  []string               `json:"sources"`
-		Pipeline []storage.PipelineStep `json:"pipeline"`
-	}{sub.Sources, sub.Pipeline})
+		Sources   []string               `json:"sources"`
+		UserAgent string                 `json:"user_agent,omitempty"`
+		Pipeline  []storage.PipelineStep `json:"pipeline"`
+	}{sub.Sources, sub.UserAgent, sub.Pipeline})
 	if err != nil {
 		return strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
@@ -195,43 +200,80 @@ func (m *Manager) leave(id string, call *fetchCall) {
 
 // Invalidate drops cached delivery results for one subscription, so a deleted
 // subscription's nodes - which carry credentials - are not retained until the
-// TTL lapses.
+// TTL lapses, and explicit refreshes force live upstream fetches.
 func (m *Manager) Invalidate(id string) {
 	m.cacheMu.Lock()
 	delete(m.cache, id)
 	m.cacheMu.Unlock()
 }
 
-// build fetches every source, applies the pipeline, and republishes the cache.
-// Account metadata (expiry/traffic) is gathered per source and merged; it is
-// independent of the node pipeline, so filtering nodes never hides the usage.
+type sourceResult struct {
+	nodes []*model.ProxyNode
+	info  *model.SubscriptionInfo
+	err   error
+}
+
+// build fetches all sources concurrently (preserving source order), applies the
+// pipeline, and republishes the cache. If every source errors and a compatible
+// non-empty stale cache entry exists, it keeps the stale node set with a
+// short retry backoff so transient upstream outages do not wipe clients.
 func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNode, error) {
-	var collected []*model.ProxyNode
-	var infos []*model.SubscriptionInfo
-	var sources []*model.SourceInfo
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	results := make([]sourceResult, len(sub.Sources))
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
-	for _, src := range sub.Sources {
-		nodes, info, err := m.fetchSource(ctx, src)
-		if err != nil {
+	sem := make(chan struct{}, maxConcurrentSourceFetches)
+	var wg sync.WaitGroup
+	for i, src := range sub.Sources {
+		wg.Add(1)
+		go func(idx int, rawSrc string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			nodes, info, err := m.fetchSource(ctx, rawSrc, sub.UserAgent)
+			results[idx] = sourceResult{nodes: nodes, info: info, err: err}
+		}(i, src)
+	}
+	wg.Wait()
+
+	var (
+		collected []*model.ProxyNode
+		infos     []*model.SubscriptionInfo
+		sources   []*model.SourceInfo
+		failCount int
+	)
+	for i, src := range sub.Sources {
+		res := results[i]
+		if res.err != nil {
+			failCount++
+			log.Printf("[subrefine] %s: fetch source failed (%s): %v", sub.ID, redactSource(src), res.err)
+			sources = append(sources, &model.SourceInfo{
+				Source: redactSource(src),
+				Error:  res.err.Error(),
+			})
 			continue
 		}
-		if len(nodes) > 0 {
-			collected = append(collected, nodes...)
+		if len(res.nodes) > 0 {
+			collected = append(collected, res.nodes...)
 		}
-		if info != nil {
-			infos = append(infos, info)
-			si := model.SourceInfo{Source: src, SubscriptionInfo: *info}
+		if res.info != nil {
+			infos = append(infos, res.info)
+			si := model.SourceInfo{
+				Source:           src,
+				Nodes:            len(res.nodes),
+				SubscriptionInfo: *res.info,
+			}
 			sources = append(sources, &si)
 		}
 	}
 
+	allFailed := len(sub.Sources) > 0 && failCount == len(sub.Sources)
 	merged := model.MergeSubscriptionInfos(infos)
 	processed := m.applyPipeline(collected, sub.Pipeline)
 
-	// Replace this entry and drop anything no longer reachable or usable.
+	now := time.Now()
 	m.cacheMu.Lock()
+	prev := m.cache[sub.ID]
 	for key, it := range m.cache {
 		if time.Since(it.fetchedAt) > m.ttl {
 			delete(m.cache, key)
@@ -245,9 +287,27 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 		m.cacheMu.Unlock()
 		return processed, nil
 	}
+
+	if allFailed && prev != nil && prev.def == fp && len(prev.nodes) > 0 {
+		// Retain last known good nodes with a 30s retry window.
+		retryAt := now.Add(-m.ttl + 30*time.Second)
+		if m.ttl <= 30*time.Second {
+			retryAt = now
+		}
+		m.cache[sub.ID] = &cacheItem{
+			nodes:     prev.nodes,
+			fetchedAt: retryAt,
+			def:       fp,
+			info:      prev.info,
+			sources:   sources,
+		}
+		m.cacheMu.Unlock()
+		return prev.nodes, nil
+	}
+
 	m.cache[sub.ID] = &cacheItem{
 		nodes:     processed,
-		fetchedAt: time.Now(),
+		fetchedAt: now,
 		def:       fp,
 		info:      merged,
 		sources:   sources,
@@ -255,6 +315,23 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 	m.cacheMu.Unlock()
 
 	return processed, nil
+}
+
+func redactSource(src string) string {
+	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
+		if len(src) > 48 {
+			return src[:48] + "…"
+		}
+		return src
+	}
+	u, err := url.Parse(src)
+	if err != nil {
+		return src
+	}
+	if u.RawQuery != "" {
+		u.RawQuery = "…"
+	}
+	return u.String()
 }
 
 // UserInfo returns the merged account metadata and the per-source breakdown
@@ -276,17 +353,17 @@ func (m *Manager) UserInfo(id string) (*model.SubscriptionInfo, []*model.SourceI
 	return nil, nil, nil
 }
 
-func (m *Manager) fetchSource(ctx context.Context, src string) ([]*model.ProxyNode, *model.SubscriptionInfo, error) {
+func (m *Manager) fetchSource(ctx context.Context, src, userAgent string) ([]*model.ProxyNode, *model.SubscriptionInfo, error) {
 	switch {
 	case strings.HasPrefix(src, "http://"), strings.HasPrefix(src, "https://"):
-		return m.fetcher.FetchSubscription(ctx, src, "")
+		return m.fetcher.FetchSubscription(ctx, src, userAgent)
 	default:
 		// Inline payload: single URI, base64 blob, Clash YAML or sing-box JSON fragment.
 		nodes, err := parser.ParseSubscription([]byte(src))
 		if err == nil && len(nodes) > 0 {
 			return nodes, nil, nil
 		}
-		return nil, nil, fmt.Errorf("unrecognized source: %s", src)
+		return nil, nil, fmt.Errorf("unrecognized source")
 	}
 }
 
@@ -306,6 +383,7 @@ func (m *Manager) applyPipeline(nodes []*model.ProxyNode, steps []storage.Pipeli
 			current = pipeline.Decorate(current, pipeline.DecoratorOptions{
 				Fingerprint: step.Fingerprint,
 				Detour:      step.Detour,
+				Insecure:    step.Insecure,
 			})
 		case "flag":
 			current = pipeline.Flag(current, step.FlagMode)

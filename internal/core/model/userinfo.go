@@ -19,9 +19,12 @@ type SubscriptionInfo struct {
 }
 
 // SourceInfo is one upstream's own numbers plus the URL they came from, so
-// the console can show per-account expiry/traffic for merged subscriptions.
+// the console can show per-account expiry/traffic and fetch diagnostics for
+// merged subscriptions.
 type SourceInfo struct {
 	Source string `json:"source"`
+	Nodes  int    `json:"nodes,omitempty"`
+	Error  string `json:"error,omitempty"`
 	SubscriptionInfo
 }
 

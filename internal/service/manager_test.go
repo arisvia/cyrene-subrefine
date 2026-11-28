@@ -306,3 +306,66 @@ func TestInvalidateDropsCachedNodes(t *testing.T) {
 		t.Fatalf("upstream fetched %d times after invalidate, want 2 (cache entry survived)", got)
 	}
 }
+
+func TestUserAgentStaleIfErrorAndDecorateInsecure(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "subrefine_ua_*")
+	if err != nil {
+		t.Fatalf("temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	var gotUA string
+	var failUpstream atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		if failUpstream.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte("trojan://tp@2.2.2.2:443#UA-Node\n"))
+	}))
+	defer upstream.Close()
+
+	store, err := storage.New(tmpDir)
+	if err != nil {
+		t.Fatalf("init storage: %v", err)
+	}
+	insecureTrue := true
+	sub := &storage.Subscription{
+		ID:        "ua-sub",
+		Token:     "t",
+		Enabled:   true,
+		UserAgent: "clash.meta/1.19",
+		Sources:   []string{upstream.URL},
+		Pipeline:  []storage.PipelineStep{{Type: "decorate", Insecure: &insecureTrue}},
+	}
+	if err := store.Save(sub); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	mgr := service.NewManager(store, fetcher.New(2*time.Second), 50*time.Millisecond)
+	nodes, err := mgr.GetSubscription("ua-sub", "t")
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("initial fetch: err=%v nodes=%v", err, nodes)
+	}
+	if gotUA != "clash.meta/1.19" {
+		t.Fatalf("User-Agent = %q, want clash.meta/1.19", gotUA)
+	}
+	if !nodes[0].Insecure {
+		t.Fatal("decorate insecure=true was not applied")
+	}
+
+	// Wait for TTL expiry while upstream returns 502: stale-if-error must keep
+	// previous nodes instead of wiping the subscription empty.
+	failUpstream.Store(true)
+	time.Sleep(80 * time.Millisecond)
+
+	staleNodes, err := mgr.GetSubscription("ua-sub", "t")
+	if err != nil || len(staleNodes) != 1 || staleNodes[0].Tag != "UA-Node" {
+		t.Fatalf("stale-if-error failed: err=%v nodes=%v", err, staleNodes)
+	}
+	_, sources, err := mgr.UserInfo("ua-sub")
+	if err != nil || len(sources) != 1 || sources[0].Error == "" {
+		t.Fatalf("expected source failure diagnostic, got err=%v sources=%+v", err, sources)
+	}
+}

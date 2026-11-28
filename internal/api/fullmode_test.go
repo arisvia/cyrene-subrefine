@@ -145,6 +145,14 @@ func TestSingboxFullDefaultKeepsAllInbounds(t *testing.T) {
 	if !types["tun"] || !types["mixed"] {
 		t.Fatalf("bare full=1 must keep every declared inbound: %v", types)
 	}
+
+	// Explicit inbounds=none strips all managed inbounds instead of keeping all.
+	recNone := httptest.NewRecorder()
+	h.ServeHTTP(recNone, httptest.NewRequest(http.MethodGet, "/s/sub1?token=tok123&target=sing-box&full=1&inbounds=none", nil))
+	typesNone := inboundTypes(t, recNone.Body.Bytes())
+	if typesNone["tun"] || typesNone["mixed"] {
+		t.Fatalf("inbounds=none must drop all managed inbounds: %v", typesNone)
+	}
 }
 
 func TestSingboxFullIPv6(t *testing.T) {
