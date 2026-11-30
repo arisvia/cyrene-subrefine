@@ -2,9 +2,11 @@ package fetcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,9 @@ import (
 	"github.com/arisvia/subrefine/internal/core/model"
 	"github.com/arisvia/subrefine/internal/core/parser"
 )
+
+// maxBodyBytes bounds one upstream response to avoid OOM.
+const maxBodyBytes = 10 << 20
 
 type Fetcher struct {
 	client *http.Client
@@ -45,6 +50,11 @@ func (f *Fetcher) FetchSubscription(ctx context.Context, subURL string, customUA
 
 	resp, err := f.client.Do(req)
 	if err != nil {
+		// *url.Error embeds the full request URL, whose query carries the
+		// airport's account token; the transport cause alone is enough.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
 		return nil, nil, fmt.Errorf("fetch url failed: %w", err)
 	}
 	defer resp.Body.Close()
@@ -53,10 +63,14 @@ func (f *Fetcher) FetchSubscription(ctx context.Context, subURL string, customUA
 		return nil, nil, fmt.Errorf("unexpected http status: %d", resp.StatusCode)
 	}
 
-	// Limit body read to 10MB to avoid OOM
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+	// Read one byte past the cap so an oversized body is rejected instead of
+	// being silently truncated into a plausible-looking partial node list.
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	if err != nil {
 		return nil, nil, fmt.Errorf("read body failed: %w", err)
+	}
+	if len(data) > maxBodyBytes {
+		return nil, nil, fmt.Errorf("response body exceeds %d MB", maxBodyBytes>>20)
 	}
 
 	nodes, err := parser.ParseSubscription(data)
