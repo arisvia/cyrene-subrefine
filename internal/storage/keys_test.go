@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 func writeData(t *testing.T, dir, name string, v any) {

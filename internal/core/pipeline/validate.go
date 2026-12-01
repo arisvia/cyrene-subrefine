@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 // knownTypes mirrors the operators applyPipeline dispatches on. A step outside

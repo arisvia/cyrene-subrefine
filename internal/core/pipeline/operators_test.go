@@ -3,8 +3,8 @@ package pipeline_test
 import (
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/core/pipeline"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/pipeline"
 )
 
 func nodes(specs ...[2]string) []*model.ProxyNode {

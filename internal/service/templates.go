@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/arisvia/subrefine/internal/core/emitter"
+	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
 )
 
 // Templates is the startup-loaded registry of full-config templates. There is

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // ToSingboxOutbound converts a single ProxyNode into a sing-box 1.14+ outbound map.

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/core/fetcher"
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/fetcher"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 func TestParseSubscriptionInfo(t *testing.T) {

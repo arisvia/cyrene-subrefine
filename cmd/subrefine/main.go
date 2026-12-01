@@ -12,11 +12,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/api"
-	"github.com/arisvia/subrefine/internal/config"
-	"github.com/arisvia/subrefine/internal/core/fetcher"
-	"github.com/arisvia/subrefine/internal/service"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/api"
+	"github.com/arisvia/cyrene-subrefine/internal/config"
+	"github.com/arisvia/cyrene-subrefine/internal/core/fetcher"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 // tuneRuntime trades a little CPU for a smaller resident set: with the GC

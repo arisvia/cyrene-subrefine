@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/emitter"
+	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
 )
 
 // resolveFull reads the full-config switches from the URL. The console's link

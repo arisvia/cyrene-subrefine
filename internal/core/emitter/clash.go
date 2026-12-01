@@ -5,7 +5,7 @@ import (
 	"net"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 	"gopkg.in/yaml.v3"
 )
 

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/emitter"
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 func TestAnyTLSRoundTrip(t *testing.T) {

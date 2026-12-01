@@ -9,12 +9,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/auth"
-	"github.com/arisvia/subrefine/internal/config"
-	"github.com/arisvia/subrefine/internal/core/emitter"
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/core/pipeline"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/auth"
+	"github.com/arisvia/cyrene-subrefine/internal/config"
+	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/pipeline"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 type SubStorage interface {
@@ -105,15 +106,17 @@ func (s *Server) registerRoutes() {
 
 func (s *Server) adminAuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Admin responses carry delivery tokens and node credentials.
+		w.Header().Set("Cache-Control", "no-store")
 		key := s.limiter.clientKey(r)
 		if wait := s.limiter.retryAfter(key); wait > 0 {
 			w.Header().Set("Retry-After", retryAfterHeader(wait))
-			http.Error(w, `{"error":"too many failed attempts"}`, http.StatusTooManyRequests)
+			writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
 			return
 		}
 		if !auth.ValidateAdminToken(r.Header.Get("Authorization"), s.cfg.AdminToken) {
 			s.limiter.recordFailure(key)
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		s.limiter.clear(key)
@@ -149,7 +152,7 @@ func (s *Server) handleAdminListSubscriptions(w http.ResponseWriter, r *http.Req
 func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if s.storage == nil {
-		http.Error(w, `{"error":"storage unavailable"}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "storage unavailable")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
@@ -194,7 +197,7 @@ func (s *Server) handleAdminDeleteSubscription(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Content-Type", "application/json")
 	id := r.PathValue("id")
 	if s.storage == nil {
-		http.Error(w, `{"error":"storage unavailable"}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "storage unavailable")
 		return
 	}
 	if err := s.storage.Delete(id); err != nil {
@@ -206,7 +209,7 @@ func (s *Server) handleAdminDeleteSubscription(w http.ResponseWriter, r *http.Re
 			s.subManager.Invalidate(id)
 		}
 		if errors.Is(err, storage.ErrNotFound) {
-			http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+			writeJSONError(w, http.StatusNotFound, "not found")
 			return
 		}
 		writeJSONError(w, http.StatusInternalServerError, "delete failed: "+err.Error())
@@ -224,7 +227,7 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 	id := r.PathValue("id")
 	sub, err := s.storage.Get(id)
 	if err != nil {
-		http.Error(w, `{"error":"subscription not found"}`, http.StatusNotFound)
+		writeJSONError(w, http.StatusNotFound, "subscription not found")
 		return
 	}
 	if !sub.Enabled {
@@ -239,7 +242,11 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 
 	nodes, err := s.subManager.GetSubscription(id, sub.Token)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to fetch nodes: "+err.Error())
+		status := http.StatusInternalServerError
+		if errors.Is(err, service.ErrUpstream) {
+			status = http.StatusBadGateway
+		}
+		writeJSONError(w, status, "failed to fetch nodes: "+err.Error())
 		return
 	}
 
@@ -306,6 +313,8 @@ func DetectTarget(r *http.Request) string {
 }
 
 func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
+	// The delivery URL carries the token and the body carries node credentials.
+	w.Header().Set("Cache-Control", "no-store")
 	subID := r.PathValue("id")
 	token := r.URL.Query().Get("token")
 	if token == "" {
@@ -317,7 +326,19 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 
 	_, ref, nodes, err := s.subManager.Resolve(subID, token)
 	if err != nil {
-		http.Error(w, `{"error":"invalid subscription or token"}`, http.StatusForbidden)
+		switch {
+		case errors.Is(err, service.ErrUnauthorized), errors.Is(err, service.ErrDisabled):
+			writeJSONError(w, http.StatusForbidden, "invalid subscription or token")
+		case errors.Is(err, service.ErrUpstream):
+			// Authenticated, but nothing could be fetched: say so instead of
+			// 403, which clients read as a revoked link, or an empty 200,
+			// which they would apply over a working config.
+			log.Printf("[subrefine] %s: %v", subID, err)
+			writeJSONError(w, http.StatusBadGateway, "upstream sources unavailable")
+		default:
+			log.Printf("[subrefine] %s: resolve failed: %v", subID, err)
+			writeJSONError(w, http.StatusInternalServerError, "subscription unavailable")
+		}
 		return
 	}
 	// Per-key blacklist: the shared upstream cache keeps the full set; only
@@ -368,14 +389,14 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 					log.Printf("[subrefine] %s: sing-box full has no deliverable nodes, serving fragment", subID)
 				default:
 					log.Printf("[subrefine] %s: sing-box full render failed: %v", subID, err)
-					http.Error(w, `{"error":"render sing-box full config failed"}`, http.StatusInternalServerError)
+					writeJSONError(w, http.StatusInternalServerError, "render sing-box full config failed")
 					return
 				}
 			}
 		}
 		data, err := emitter.ToSingboxJSON(nodes)
 		if err != nil {
-			http.Error(w, `{"error":"generate singbox config failed"}`, http.StatusInternalServerError)
+			writeJSONError(w, http.StatusInternalServerError, "generate singbox config failed")
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -403,14 +424,14 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 					log.Printf("[subrefine] %s: clash full has no deliverable nodes, serving fragment", subID)
 				default:
 					log.Printf("[subrefine] %s: clash full render failed: %v", subID, err)
-					http.Error(w, `{"error":"render clash full config failed"}`, http.StatusInternalServerError)
+					writeJSONError(w, http.StatusInternalServerError, "render clash full config failed")
 					return
 				}
 			}
 		}
 		data, err := emitter.ToClashYAML(nodes)
 		if err != nil {
-			http.Error(w, `{"error":"generate clash config failed"}`, http.StatusInternalServerError)
+			writeJSONError(w, http.StatusInternalServerError, "generate clash config failed")
 			return
 		}
 		w.Header().Set("Content-Type", "text/yaml; charset=utf-8")

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 type singboxRoot struct {

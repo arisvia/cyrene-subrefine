@@ -1,4 +1,4 @@
-module github.com/arisvia/subrefine
+module github.com/arisvia/cyrene-subrefine
 
 go 1.27.3
 

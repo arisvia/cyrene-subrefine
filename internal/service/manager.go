@@ -12,16 +12,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/core/fetcher"
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/core/parser"
-	"github.com/arisvia/subrefine/internal/core/pipeline"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/core/fetcher"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/parser"
+	"github.com/arisvia/cyrene-subrefine/internal/core/pipeline"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 var (
 	ErrUnauthorized = errors.New("unauthorized subscription token")
 	ErrDisabled     = errors.New("subscription is disabled")
+	// ErrUpstream means every source failed and no earlier result could stand
+	// in. Delivery answers 502 rather than an empty subscription, which a
+	// client would happily replace its working config with.
+	ErrUpstream = errors.New("all upstream sources failed")
 )
 
 const maxConcurrentSourceFetches = 4
@@ -288,7 +292,15 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 		return processed, nil
 	}
 
-	if allFailed && prev != nil && prev.def == fp && len(prev.nodes) > 0 {
+	if allFailed && !(prev != nil && prev.def == fp && len(prev.nodes) > 0) {
+		// No usable result and no last-known-good set to fall back on. Caching
+		// the empty list would serve clients an empty subscription for a full
+		// TTL after a transient outage; report the failure and cache nothing.
+		m.cacheMu.Unlock()
+		return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
+	}
+
+	if allFailed {
 		// Retain last known good nodes with a 30s retry window.
 		retryAt := now.Add(-m.ttl + 30*time.Second)
 		if m.ttl <= 30*time.Second {
@@ -315,6 +327,16 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 	m.cacheMu.Unlock()
 
 	return processed, nil
+}
+
+// describeFailures lists each failed source (query redacted) with its cause, so
+// the console can show why a subscription has no nodes.
+func describeFailures(sources []string, results []sourceResult) string {
+	parts := make([]string, 0, len(sources))
+	for i, src := range sources {
+		parts = append(parts, redactSource(src)+": "+results[i].err.Error())
+	}
+	return strings.Join(parts, "; ")
 }
 
 func redactSource(src string) string {

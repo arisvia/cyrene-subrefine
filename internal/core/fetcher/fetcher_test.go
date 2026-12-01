@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/core/fetcher"
+	"github.com/arisvia/cyrene-subrefine/internal/core/fetcher"
 )
 
 // The airport's account token rides the query string; a transport failure must

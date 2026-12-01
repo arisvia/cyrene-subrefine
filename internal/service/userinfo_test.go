@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/core/fetcher"
-	"github.com/arisvia/subrefine/internal/service"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/core/fetcher"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 // Two upstream accounts behind one merged subscription: the delivered view

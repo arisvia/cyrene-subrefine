@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 func TestSaveStampsTimestamps(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/core/parser"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/parser"
 )
 
 // maxBodyBytes bounds one upstream response to avoid OOM.

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/api"
-	"github.com/arisvia/subrefine/internal/config"
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/api"
+	"github.com/arisvia/cyrene-subrefine/internal/config"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 func newAuthServer(t *testing.T) (http.Handler, *mockSubManager) {

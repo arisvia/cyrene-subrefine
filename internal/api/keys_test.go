@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/api"
-	"github.com/arisvia/subrefine/internal/config"
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/api"
+	"github.com/arisvia/cyrene-subrefine/internal/config"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 // keyMock authenticates several delivery tokens, each attached with its own

@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // ParseSubscription auto-detects subscription content (Base64 encoded payload,

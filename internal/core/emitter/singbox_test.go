@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/emitter"
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // sing-box 1.13.0 removed the wireguard outbound, and its endpoint

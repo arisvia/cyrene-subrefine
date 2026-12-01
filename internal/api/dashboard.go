@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/arisvia/subrefine/webui"
+	"github.com/arisvia/cyrene-subrefine/webui"
 )
 
 // DashboardHandler serves the embedded console with two tiers:

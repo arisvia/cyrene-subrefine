@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/service"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
 )
 
 func writeTemplate(t *testing.T, dir, name, body string) {

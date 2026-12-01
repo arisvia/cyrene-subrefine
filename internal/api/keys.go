@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 // adminKey is the console view of a global delivery key: the credential plus

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/pipeline"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/core/pipeline"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 func TestValidateStepsAcceptsRealConfiguration(t *testing.T) {

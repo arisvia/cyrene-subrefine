@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // A country flag is a pair of Regional Indicator Symbols (U+1F1E6..U+1F1FF).

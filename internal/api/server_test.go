@@ -9,10 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/api"
-	"github.com/arisvia/subrefine/internal/config"
-	"github.com/arisvia/subrefine/internal/core/model"
-	"github.com/arisvia/subrefine/internal/storage"
+	"github.com/arisvia/cyrene-subrefine/internal/api"
+	"github.com/arisvia/cyrene-subrefine/internal/config"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
+	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
 type mockSubManager struct {
@@ -27,14 +28,14 @@ type mockSubManager struct {
 
 func (m *mockSubManager) GetSubscription(id string, token string) ([]*model.ProxyNode, error) {
 	if id != m.expectedID || token != m.expectedToken {
-		return nil, errors.New("forbidden")
+		return nil, service.ErrUnauthorized
 	}
 	return m.nodes, nil
 }
 
 func (m *mockSubManager) Resolve(id, token string) (*storage.Subscription, *storage.SubKeyRef, []*model.ProxyNode, error) {
 	if id != m.expectedID || token != m.expectedToken {
-		return nil, nil, nil, errors.New("forbidden")
+		return nil, nil, nil, service.ErrUnauthorized
 	}
 	sub := &storage.Subscription{ID: id, Token: token, Enabled: true}
 	ref := &storage.SubKeyRef{ID: "default", Disabled: m.disabled}

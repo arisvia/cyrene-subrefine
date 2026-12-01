@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // allOpts keeps every managed inbound so the injection tests are unaffected

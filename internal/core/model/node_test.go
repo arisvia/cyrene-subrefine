@@ -3,7 +3,7 @@ package model_test
 import (
 	"testing"
 
-	"github.com/arisvia/subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 func TestIdentityStableAcrossRename(t *testing.T) {
