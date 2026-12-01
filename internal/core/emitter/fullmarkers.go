@@ -10,15 +10,56 @@ import (
 )
 
 // Shared marker machinery for full-config templates (sing-box and clash).
-// A marker is any string starting with "@subrefine":
+// Two marker prefixes are accepted everywhere, the canonical one first:
 //
-//	"@subrefine"            all delivered node names
-//	"@subrefine:<regex>"    node names matching regex (substring search);
-//	                        zero matches falls back to the client's direct
-//	                        tag so the referencing group stays loadable
-const markerPrefix = "@subrefine"
+//	"@cyrene-subrefine"            all delivered node names (canonical)
+//	"@cyrene-subrefine:<regex>"    node names matching regex (substring search);
+//	                               zero matches falls back to the client's direct
+//	                               tag so the referencing group stays loadable
+//	"@subrefine" / "@subrefine:<regex>"
+//	                               legacy spellings, identical semantics
+const (
+	canonicalMarkerPrefix = "@cyrene-subrefine"
+	markerPrefix          = "@subrefine" // legacy spelling, still accepted
+)
 
-var markerPrefixBytes = []byte(markerPrefix)
+// markerPrefixes lists every accepted marker prefix, canonical first.
+var markerPrefixes = []string{canonicalMarkerPrefix, markerPrefix}
+
+var markerPrefixBytes = [][]byte{[]byte(canonicalMarkerPrefix), []byte(markerPrefix)}
+
+// isMarkerName reports whether s is exactly a bare marker prefix (either
+// spelling), i.e. the "all delivered nodes" form / an injection point.
+func isMarkerName(s string) bool {
+	for _, p := range markerPrefixes {
+		if s == p {
+			return true
+		}
+	}
+	return false
+}
+
+// markerRegexBody extracts the regex from a "<prefix>:<regex>" marker of
+// either spelling. ok is false when s is not a regex-form marker.
+func markerRegexBody(s string) (string, bool) {
+	for _, p := range markerPrefixes {
+		if strings.HasPrefix(s, p+":") {
+			return strings.TrimPrefix(s, p+":"), true
+		}
+	}
+	return "", false
+}
+
+// hasAnyMarkerPrefix reports whether s starts with any accepted marker
+// prefix (bare, regex, or malformed form).
+func hasAnyMarkerPrefix(s string) bool {
+	for _, p := range markerPrefixes {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
 
 // ErrNoDeliverableNodes is returned by full-config renders when the node set
 // contributes nothing injectable: a full config whose groups reference zero
@@ -51,14 +92,16 @@ func ensureUniqueTag(used map[string]int, tag string) string {
 }
 
 // collectMarker compiles (and caches) the regex behind one marker string.
+// The cache is keyed by the full marker string, so both spellings coexist.
 func (m markerRegexes) collectMarker(s string) error {
-	if s == markerPrefix || !strings.HasPrefix(s, markerPrefix+":") {
+	body, isRegex := markerRegexBody(s)
+	if !isRegex {
 		return nil
 	}
 	if _, seen := m[s]; seen {
 		return nil
 	}
-	re, err := regexp.Compile(strings.TrimPrefix(s, markerPrefix+":"))
+	re, err := regexp.Compile(body)
 	if err != nil {
 		return fmt.Errorf("template marker %q: %w", s, err)
 	}
@@ -75,11 +118,11 @@ func expandMarkerList(refs []any, nodeNames []string, rx markerRegexes, directFa
 	out := make([]any, 0, len(refs))
 	for _, ref := range refs {
 		s, ok := ref.(string)
-		if !ok || !strings.HasPrefix(s, markerPrefix) {
+		if !ok || !hasAnyMarkerPrefix(s) {
 			out = append(out, ref)
 			continue
 		}
-		if s == markerPrefix {
+		if isMarkerName(s) {
 			for _, name := range nodeNames {
 				out = append(out, name)
 			}
@@ -125,7 +168,14 @@ func expandMarkerList(refs []any, nodeNames []string, rx markerRegexes, directFa
 }
 
 // hasMarker reports whether the serialized document still contains a marker
-// (which would mean it leaked into a place no list expansion covers).
+// of either spelling (which would mean it leaked into a place no list
+// expansion covers). Byte-level on purpose: it must catch markers anywhere,
+// not just in list entries.
 func hasMarker(data []byte) bool {
-	return bytes.Contains(data, markerPrefixBytes)
+	for _, b := range markerPrefixBytes {
+		if bytes.Contains(data, b) {
+			return true
+		}
+	}
+	return false
 }

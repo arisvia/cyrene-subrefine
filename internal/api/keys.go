@@ -30,13 +30,11 @@ func (s *Server) handleAdminListKeys(w http.ResponseWriter, r *http.Request) {
 // handleAdminCreateKey accepts {name, token?}; an empty token is generated.
 func (s *Server) handleAdminCreateKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	var body struct {
 		Name  string `json:"name"`
 		Token string `json:"token"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid key body")
+	if !decodeJSONBody(w, r, 256<<10, &body) {
 		return
 	}
 	key := &storage.DeliveryKey{
@@ -65,13 +63,11 @@ func (s *Server) handleAdminUpdateKey(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "key not found")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	var body struct {
 		Name  *string `json:"name"`
 		Token *string `json:"token"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid key body")
+	if !decodeJSONBody(w, r, 256<<10, &body) {
 		return
 	}
 	patched := *key

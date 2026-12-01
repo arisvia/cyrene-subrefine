@@ -51,14 +51,14 @@ jobs:
         run: |
           mkdir -p dist
           VERSION="${GITHUB_REF_NAME}"
-          LDFLAGS="-s -w -X github.com/arisvia/subrefine/internal/api.Version=${VERSION}"
+          LDFLAGS="-s -w -X github.com/arisvia/cyrene-subrefine/internal/api.Version=${VERSION}"
 
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-linux-amd64 ./cmd/subrefine
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-linux-arm64 ./cmd/subrefine
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-darwin-arm64 ./cmd/subrefine
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-darwin-amd64 ./cmd/subrefine
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-windows-amd64.exe ./cmd/subrefine
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/subrefine-windows-arm64.exe ./cmd/subrefine
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-linux-amd64 ./cmd/cyrene-subrefine
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-linux-arm64 ./cmd/cyrene-subrefine
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-darwin-arm64 ./cmd/cyrene-subrefine
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-darwin-amd64 ./cmd/cyrene-subrefine
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-windows-amd64.exe ./cmd/cyrene-subrefine
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags="${LDFLAGS}" -o dist/cyrene-subrefine-windows-arm64.exe ./cmd/cyrene-subrefine
 
           EXPECTED=6
           ACTUAL=$(find dist -maxdepth 1 -type f | wc -l)
@@ -76,5 +76,5 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: dist/*
-          name: "subrefine ${{ github.ref_name }}"
+          name: "cyrene-subrefine ${{ github.ref_name }}"
           generate_release_notes: true

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/cyrene-subrefine/internal/api"
 	"github.com/arisvia/cyrene-subrefine/internal/config"
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 	"github.com/arisvia/cyrene-subrefine/internal/service"
@@ -60,8 +59,8 @@ func TestKeyDeliveryBlacklist(t *testing.T) {
 			"tok-minus": {ID: "b", Disabled: []string{n2.Identity()}},
 		},
 	}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "admin"}
-	h := api.NewServer(cfg, mock, nil, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, mock, nil, nil, newAdminCreds(testAdminHash))
 
 	deliver := func(token string) *http.Response {
 		rec := httptest.NewRecorder()
@@ -110,11 +109,11 @@ func TestPreviewExposesIdentities(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 	mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123", nodes: []*model.ProxyNode{n1, n2}}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "admin"}
-	h := api.NewServer(cfg, mock, store, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, mock, store, nil, newAdminCreds(testAdminHash))
+	cookie := login(t, h, testAdminPassword)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions/sub1/nodes", nil)
-	req.Header.Set("Authorization", "Bearer admin")
+	req := authed(http.MethodGet, "/api/admin/subscriptions/sub1/nodes", "", cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -145,12 +144,12 @@ func TestGlobalKeyLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "admin"}
-	h := api.NewServer(cfg, &mockSubManager{}, store, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, &mockSubManager{}, store, nil, newAdminCreds(testAdminHash))
+	cookie := login(t, h, testAdminPassword)
 
 	admin := func(method, path, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer admin")
+		req := authed(method, path, body, cookie)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec
@@ -226,11 +225,11 @@ func TestKeyRotationPropagates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "admin"}
-	h := api.NewServer(cfg, &mockSubManager{}, store, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, &mockSubManager{}, store, nil, newAdminCreds(testAdminHash))
+	cookie := login(t, h, testAdminPassword)
 	admin := func(method, path, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer admin")
+		req := authed(method, path, body, cookie)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec

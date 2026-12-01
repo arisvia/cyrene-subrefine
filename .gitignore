@@ -6,8 +6,8 @@
 *.dylib
 /dist/
 build/
-/subrefine
-/subrefine.exe
+/cyrene-subrefine
+/cyrene-subrefine.exe
 *backup*.json
 
 # Go test / coverage artifacts

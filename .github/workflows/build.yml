@@ -72,13 +72,14 @@ jobs:
         run: go test -race ./...
 
       - name: Smoke Build Binary
-        # The binary fail-closes without an admin token; the smoke server needs one.
+        # Admin password is optional (one is generated when unset); CI pins
+        # one so the smoke run is deterministic.
         env:
-          SUBREFINE_ADMIN_TOKEN: ci-smoke-token
+          CYRENE_ADMIN_PASSWORD: ci-smoke-password
         run: |
-          CGO_ENABLED=0 go build -ldflags="-s -w -X github.com/arisvia/subrefine/internal/api.Version=ci-smoke" -o subrefine ./cmd/subrefine/
-          ./subrefine -v | grep -qx "subrefine ci-smoke" || { echo "version not stamped"; exit 1; }
-          ./subrefine -host 127.0.0.1 -port 29999 &
+          CGO_ENABLED=0 go build -ldflags="-s -w -X github.com/arisvia/cyrene-subrefine/internal/api.Version=ci-smoke" -o cyrene-subrefine ./cmd/cyrene-subrefine/
+          ./cyrene-subrefine -v | grep -qx "cyrene-subrefine ci-smoke" || { echo "version not stamped"; exit 1; }
+          ./cyrene-subrefine -host 127.0.0.1 -port 29999 &
           PID=$!
           sleep 2
           curl -fsS http://127.0.0.1:29999/healthz || (kill -9 $PID && exit 1)

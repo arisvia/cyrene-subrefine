@@ -65,16 +65,18 @@ type Server struct {
 	subManager SubManager
 	storage    SubStorage
 	templates  TemplateRegistry
+	admin      AdminCredentials
 	mux        *http.ServeMux
 	limiter    *AuthLimiter
 }
 
-func NewServer(cfg *config.Config, sm SubManager, st SubStorage, tpl TemplateRegistry) *Server {
+func NewServer(cfg *config.Config, sm SubManager, st SubStorage, tpl TemplateRegistry, admin AdminCredentials) *Server {
 	s := &Server{
 		cfg:        cfg,
 		subManager: sm,
 		storage:    st,
 		templates:  tpl,
+		admin:      admin,
 		mux:        http.NewServeMux(),
 		limiter:    NewAuthLimiter(cfg != nil && cfg.TrustProxy),
 	}
@@ -88,16 +90,20 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("POST /api/auth/password", s.adminAuthMiddleware(s.handleAuthPassword))
 	s.mux.HandleFunc("GET /s/{id}", s.handleSubscribe)
 	s.mux.HandleFunc("GET /api/admin/info", s.adminAuthMiddleware(s.handleAdminInfo))
 	s.mux.HandleFunc("GET /api/admin/templates", s.adminAuthMiddleware(s.handleAdminTemplates))
 	s.mux.HandleFunc("GET /api/admin/keys", s.adminAuthMiddleware(s.handleAdminListKeys))
-	s.mux.HandleFunc("POST /api/admin/keys", s.adminAuthMiddleware(s.handleAdminCreateKey))
-	s.mux.HandleFunc("PUT /api/admin/keys/{id}", s.adminAuthMiddleware(s.handleAdminUpdateKey))
-	s.mux.HandleFunc("DELETE /api/admin/keys/{id}", s.adminAuthMiddleware(s.handleAdminDeleteKey))
+	s.mux.HandleFunc("POST /api/admin/keys", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminCreateKey)))
+	s.mux.HandleFunc("PUT /api/admin/keys/{id}", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminUpdateKey)))
+	s.mux.HandleFunc("DELETE /api/admin/keys/{id}", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminDeleteKey)))
 	s.mux.HandleFunc("GET /api/admin/subscriptions", s.adminAuthMiddleware(s.handleAdminListSubscriptions))
-	s.mux.HandleFunc("POST /api/admin/subscriptions", s.adminAuthMiddleware(s.handleAdminSaveSubscription))
-	s.mux.HandleFunc("DELETE /api/admin/subscriptions/{id}", s.adminAuthMiddleware(s.handleAdminDeleteSubscription))
+	s.mux.HandleFunc("POST /api/admin/subscriptions", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminSaveSubscription)))
+	s.mux.HandleFunc("DELETE /api/admin/subscriptions/{id}", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminDeleteSubscription)))
 	s.mux.HandleFunc("GET /api/admin/subscriptions/{id}/nodes", s.adminAuthMiddleware(s.handleAdminPreviewNodes))
 
 	// Everything else is the embedded console; unknown paths are 404, never the shell.
@@ -114,12 +120,29 @@ func (s *Server) adminAuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
 			return
 		}
-		if !auth.ValidateAdminToken(r.Header.Get("Authorization"), s.cfg.AdminToken) {
+		hash, err := s.currentAdminHash()
+		if err != nil || hash == "" || !auth.VerifySessionToken(sessionToken(r), hash) {
 			s.limiter.recordFailure(key)
 			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
-		s.limiter.clear(key)
+		// A valid session does NOT clear the failure budget: only a successful
+		// password login does. Otherwise every authenticated request would
+		// reset the counter, and the current-password re-check on
+		// /api/auth/password could be ground without limit from a held session.
+		next(w, r)
+	}
+}
+
+// mutationGuard rejects cross-site state-changing requests before the handler
+// runs. Body-bearing handlers additionally enforce application/json via
+// decodeJSONBody; DELETE carries no body, so this origin check is its only
+// CSRF layer beyond SameSite.
+func (s *Server) mutationGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !sameOriginMutation(w, r) {
+			return
+		}
 		next(w, r)
 	}
 }
@@ -135,6 +158,7 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{
 		"status":  "ok",
 		"version": Version,
+		"name":    "cyrene-subrefine",
 		"host":    s.cfg.Host,
 		"port":    s.cfg.Port,
 	})
@@ -155,10 +179,8 @@ func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusInternalServerError, "storage unavailable")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var sub storage.Subscription
-	if err := json.NewDecoder(r.Body).Decode(&sub); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid subscription body")
+	if !decodeJSONBody(w, r, 2<<20, &sub) {
 		return
 	}
 	// Reject configuration that delivery would otherwise ignore, so a typo in
@@ -333,10 +355,10 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 			// Authenticated, but nothing could be fetched: say so instead of
 			// 403, which clients read as a revoked link, or an empty 200,
 			// which they would apply over a working config.
-			log.Printf("[subrefine] %s: %v", subID, err)
+			log.Printf("[cyrene-subrefine] %s: %v", subID, err)
 			writeJSONError(w, http.StatusBadGateway, "upstream sources unavailable")
 		default:
-			log.Printf("[subrefine] %s: resolve failed: %v", subID, err)
+			log.Printf("[cyrene-subrefine] %s: resolve failed: %v", subID, err)
 			writeJSONError(w, http.StatusInternalServerError, "subscription unavailable")
 		}
 		return
@@ -365,8 +387,8 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	switch target {
 	case TargetSingbox:
 		if skipped := emitter.SingboxSkipped(nodes); len(skipped) > 0 {
-			w.Header().Set("X-Subrefine-Skipped", "wireguard="+strconv.Itoa(len(skipped)))
-			log.Printf("[subrefine] %s: sing-box target dropped %d wireguard node(s) (no wireguard outbound since sing-box 1.13); clash and uri targets still carry them", subID, len(skipped))
+			w.Header().Set("X-Cyrene-Subrefine-Skipped", "wireguard="+strconv.Itoa(len(skipped)))
+			log.Printf("[cyrene-subrefine] %s: sing-box target dropped %d wireguard node(s) (no wireguard outbound since sing-box 1.13); clash and uri targets still carry them", subID, len(skipped))
 		}
 		if wantFull {
 			var tmpl *emitter.SingboxTemplate
@@ -374,21 +396,21 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 				tmpl = s.templates.SingboxTemplate()
 			}
 			if tmpl == nil {
-				w.Header().Set("X-Subrefine-Full", "no-template")
-				log.Printf("[subrefine] %s: sing-box full requested but no template loaded, serving fragment", subID)
+				w.Header().Set("X-Cyrene-Subrefine-Full", "no-template")
+				log.Printf("[cyrene-subrefine] %s: sing-box full requested but no template loaded, serving fragment", subID)
 			} else {
 				data, err := tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
 				switch {
 				case err == nil:
-					w.Header().Set("X-Subrefine-Full", "singbox")
+					w.Header().Set("X-Cyrene-Subrefine-Full", "singbox")
 					w.Header().Set("Content-Type", "application/json; charset=utf-8")
 					w.Write(data)
 					return
 				case errors.Is(err, emitter.ErrNoDeliverableNodes):
-					w.Header().Set("X-Subrefine-Full", "empty-nodes")
-					log.Printf("[subrefine] %s: sing-box full has no deliverable nodes, serving fragment", subID)
+					w.Header().Set("X-Cyrene-Subrefine-Full", "empty-nodes")
+					log.Printf("[cyrene-subrefine] %s: sing-box full has no deliverable nodes, serving fragment", subID)
 				default:
-					log.Printf("[subrefine] %s: sing-box full render failed: %v", subID, err)
+					log.Printf("[cyrene-subrefine] %s: sing-box full render failed: %v", subID, err)
 					writeJSONError(w, http.StatusInternalServerError, "render sing-box full config failed")
 					return
 				}
@@ -409,21 +431,21 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 				tmpl = s.templates.ClashTemplate()
 			}
 			if tmpl == nil {
-				w.Header().Set("X-Subrefine-Full", "no-template")
-				log.Printf("[subrefine] %s: clash full requested but no template loaded, serving fragment", subID)
+				w.Header().Set("X-Cyrene-Subrefine-Full", "no-template")
+				log.Printf("[cyrene-subrefine] %s: clash full requested but no template loaded, serving fragment", subID)
 			} else {
 				data, err := tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
 				switch {
 				case err == nil:
-					w.Header().Set("X-Subrefine-Full", "clash")
+					w.Header().Set("X-Cyrene-Subrefine-Full", "clash")
 					w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
 					w.Write(data)
 					return
 				case errors.Is(err, emitter.ErrNoDeliverableNodes):
-					w.Header().Set("X-Subrefine-Full", "empty-nodes")
-					log.Printf("[subrefine] %s: clash full has no deliverable nodes, serving fragment", subID)
+					w.Header().Set("X-Cyrene-Subrefine-Full", "empty-nodes")
+					log.Printf("[cyrene-subrefine] %s: clash full has no deliverable nodes, serving fragment", subID)
 				default:
-					log.Printf("[subrefine] %s: clash full render failed: %v", subID, err)
+					log.Printf("[cyrene-subrefine] %s: clash full render failed: %v", subID, err)
 					writeJSONError(w, http.StatusInternalServerError, "render clash full config failed")
 					return
 				}

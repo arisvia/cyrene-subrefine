@@ -250,7 +250,7 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 		res := results[i]
 		if res.err != nil {
 			failCount++
-			log.Printf("[subrefine] %s: fetch source failed (%s): %v", sub.ID, redactSource(src), res.err)
+			log.Printf("[cyrene-subrefine] %s: fetch source failed (%s): %v", sub.ID, redactSource(src), res.err)
 			sources = append(sources, &model.SourceInfo{
 				Source: redactSource(src),
 				Error:  res.err.Error(),

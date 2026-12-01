@@ -10,15 +10,16 @@ import (
 // ClashFullTemplate is the mihomo counterpart of SingboxTemplate: an
 // operator-authored full config (ports/tun/proxy-groups/rules) with node
 // injection markers. mihomo already accepts a full YAML over a subscription
-// URL, so this makes subrefine the single source for both client families.
+// URL, so this makes cyrene-subrefine the single source for both client families.
 //
-// Template markers (see fullmarkers.go):
+// Template markers (see fullmarkers.go). Both "@cyrene-subrefine" (canonical)
+// and the legacy "@subrefine" are accepted at every marker site:
 //
-//	proxies entry     {- name: "@subrefine" }   injection point, replaced in
-//	                                          place by the node proxies
-//	proxy-groups      proxies: ["@subrefine"]   expands to every delivered
-//	                                            proxy name
-//	regex group       proxies: ["@subrefine:(?i)(HK|港)"]
+//	proxies entry     {- name: "@cyrene-subrefine" }   injection point, replaced
+//	                                                   in place by the node proxies
+//	proxy-groups      proxies: ["@cyrene-subrefine"]   expands to every delivered
+//	                                                   proxy name
+//	regex group       proxies: ["@cyrene-subrefine:(?i)(HK|港)"]
 //
 // Unlike sing-box, WireGuard nodes are kept (mihomo has a wireguard proxy
 // type), so clash full delivery carries the complete node set.
@@ -45,7 +46,7 @@ func LoadClashFullTemplate(data []byte) (*ClashFullTemplate, error) {
 		if !ok {
 			continue
 		}
-		if m["name"] == markerPrefix {
+		if name, _ := m["name"].(string); isMarkerName(name) {
 			injections++
 		}
 	}
@@ -65,7 +66,7 @@ func LoadClashFullTemplate(data []byte) (*ClashFullTemplate, error) {
 		}
 	}
 	if injections != 1 {
-		return nil, fmt.Errorf(`clash template needs exactly one {name: "%s"} injection proxy, found %d`, markerPrefix, injections)
+		return nil, fmt.Errorf(`clash template needs exactly one {name: "%s"} injection proxy (legacy "%s" also accepted), found %d`, canonicalMarkerPrefix, markerPrefix, injections)
 	}
 
 	return &ClashFullTemplate{raw: data, regexes: regexes}, nil
@@ -106,7 +107,7 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 	used := map[string]int{}
 	for _, p := range list {
 		if m, ok := p.(map[string]any); ok {
-			if name, _ := m["name"].(string); name != "" && name != markerPrefix {
+			if name, _ := m["name"].(string); name != "" && !isMarkerName(name) {
 				used[name] = 1
 			}
 		}
@@ -131,7 +132,11 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 	rendered := make([]any, 0, len(list)+len(nodeProxies))
 	for _, p := range list {
 		m, ok := p.(map[string]any)
-		if !ok || m["name"] != markerPrefix {
+		if !ok {
+			rendered = append(rendered, p)
+			continue
+		}
+		if name, _ := m["name"].(string); !isMarkerName(name) {
 			rendered = append(rendered, p)
 			continue
 		}
@@ -176,7 +181,7 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 		return nil, fmt.Errorf("clash template render: %w", err)
 	}
 	if hasMarker(out) {
-		return nil, fmt.Errorf("clash template contains %s markers outside proxies/proxy-groups lists", markerPrefix)
+		return nil, fmt.Errorf("clash template contains %s markers outside proxies/proxy-groups lists", canonicalMarkerPrefix)
 	}
 	return out, nil
 }

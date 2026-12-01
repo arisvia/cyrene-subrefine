@@ -88,3 +88,49 @@ func TestLoadTemplatesEmptyDirOff(t *testing.T) {
 		t.Fatal("nil registry must report Empty")
 	}
 }
+
+// Both marker spellings must load through the service loader: the canonical
+// "@cyrene-subrefine" and the legacy "@subrefine" (fixtures above).
+func TestLoadTemplatesAcceptsBothMarkerSpellings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		marker string
+	}{
+		{"canonical", "@cyrene-subrefine"},
+		{"legacy", "@subrefine"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			sb := strings.ReplaceAll(sbTunMixed, "@subrefine", tc.marker)
+			cl := strings.ReplaceAll(clTun, "@subrefine", tc.marker)
+			writeTemplate(t, dir, "singbox.json", sb)
+			writeTemplate(t, dir, "clash.yaml", cl)
+			templates, err := service.LoadTemplates(dir)
+			if err != nil {
+				t.Fatalf("%s markers must load: %v", tc.marker, err)
+			}
+			if templates.SingboxTemplate() == nil || templates.ClashTemplate() == nil {
+				t.Fatalf("%s markers: both families must be loaded", tc.marker)
+			}
+		})
+	}
+}
+
+// Regex-group markers of both spellings must also pass startup validation.
+func TestLoadTemplatesRegexGroupMarkers(t *testing.T) {
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		dir := t.TempDir()
+		writeTemplate(t, dir, "singbox.json", `{"outbounds":[
+			{"type":"direct","tag":"`+marker+`"},
+			{"type":"urltest","tag":"HK","outbounds":["`+marker+`:(?i)(HK|港)"]}
+		]}`)
+		writeTemplate(t, dir, "clash.yaml", "proxies:\n  - {name: \""+marker+"\"}\nproxy-groups:\n  - {name: HK, type: select, proxies: [\""+marker+":(?i)(HK|港)\"]}\n")
+		templates, err := service.LoadTemplates(dir)
+		if err != nil {
+			t.Fatalf("regex marker %q must load: %v", marker, err)
+		}
+		if templates.Empty() {
+			t.Fatalf("regex marker %q: registry empty", marker)
+		}
+	}
+}

@@ -99,13 +99,13 @@
     },
     {
       "type": "direct",
-      "tag": "@subrefine"
+      "tag": "@cyrene-subrefine"
     },
     {
       "type": "urltest",
       "tag": "Auto",
       "outbounds": [
-        "@subrefine"
+        "@cyrene-subrefine"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "30m0s",
@@ -115,7 +115,7 @@
       "type": "urltest",
       "tag": "HK",
       "outbounds": [
-        "@subrefine:(?i)(🇭🇰|香港|港|HK|Hong)"
+        "@cyrene-subrefine:(?i)(🇭🇰|香港|港|HK|Hong)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -125,7 +125,7 @@
       "type": "urltest",
       "tag": "TW",
       "outbounds": [
-        "@subrefine:(?i)(🇹🇼|台湾|台灣|台|TW|Tai)"
+        "@cyrene-subrefine:(?i)(🇹🇼|台湾|台灣|台|TW|Tai)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -135,7 +135,7 @@
       "type": "urltest",
       "tag": "JP",
       "outbounds": [
-        "@subrefine:(?i)(🇯🇵|日本|东京|東京|大阪|JP|Japan|Tokyo)"
+        "@cyrene-subrefine:(?i)(🇯🇵|日本|东京|東京|大阪|JP|Japan|Tokyo)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -145,7 +145,7 @@
       "type": "urltest",
       "tag": "KR",
       "outbounds": [
-        "@subrefine:(?i)(🇰🇷|韩国|韓国|韓國|首尔|首爾|KR|Korea)"
+        "@cyrene-subrefine:(?i)(🇰🇷|韩国|韓国|韓國|首尔|首爾|KR|Korea)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -155,7 +155,7 @@
       "type": "urltest",
       "tag": "US",
       "outbounds": [
-        "@subrefine:(?i)(🇺🇸|美国|美國|洛杉矶|圣何塞|西雅图|纽约|US|USA|United\\s*States|America)"
+        "@cyrene-subrefine:(?i)(🇺🇸|美国|美國|洛杉矶|圣何塞|西雅图|纽约|US|USA|United\\s*States|America)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -165,7 +165,7 @@
       "type": "urltest",
       "tag": "SG",
       "outbounds": [
-        "@subrefine:(?i)(🇸🇬|新加坡|坡|狮城|獅城|SG|Singapore)"
+        "@cyrene-subrefine:(?i)(🇸🇬|新加坡|坡|狮城|獅城|SG|Singapore)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",
@@ -175,7 +175,7 @@
       "type": "urltest",
       "tag": "EU",
       "outbounds": [
-        "@subrefine:(?i)(🇩🇪|🇬🇧|🇫🇷|🇳🇱|德国|英國|英国|法国|荷兰|Germany|Frankfurt|UK|London|Paris|Amsterdam)"
+        "@cyrene-subrefine:(?i)(🇩🇪|🇬🇧|🇫🇷|🇳🇱|德国|英國|英国|法国|荷兰|Germany|Frankfurt|UK|London|Paris|Amsterdam)"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "15m0s",

@@ -72,8 +72,12 @@ func TestSingboxFullRenderInjectsAndExpands(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("render is not valid json: %v", err)
 	}
-	if strings.Contains(string(data), "@subrefine") {
-		t.Fatalf("marker leaked into output: %s", data)
+	// Explicit both-spelling check: "@subrefine" is NOT a substring of
+	// "@cyrene-subrefine", so a single check cannot cover both.
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if strings.Contains(string(data), marker) {
+			t.Fatalf("marker %q leaked into output: %s", marker, data)
+		}
 	}
 
 	byTag := map[string]int{}
@@ -204,8 +208,10 @@ func TestClashFullTemplateRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(data)
-	if strings.Contains(out, "@subrefine") {
-		t.Fatalf("marker leaked: %s", out)
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if strings.Contains(out, marker) {
+			t.Fatalf("marker %q leaked: %s", marker, out)
+		}
 	}
 	// clash carries wireguard, unlike the sing-box target.
 	for _, want := range []string{"name: HK-01", "name: WG-DE", "type: wireguard"} {
@@ -409,5 +415,203 @@ proxy-groups:
 	}
 	if !strings.Contains(clStr, "- DIRECT") || strings.Contains(clStr, "- Direct") {
 		t.Fatalf("clash zero-match fallback must be DIRECT:\n%s", clStr)
+	}
+}
+
+// --- canonical @cyrene-subrefine marker (legacy @subrefine cases above) ---
+
+// sbCanonicalTemplate is sbTemplate rewritten to the canonical marker.
+var sbCanonicalTemplate = strings.ReplaceAll(sbTemplate, "@subrefine", "@cyrene-subrefine")
+
+func TestSingboxFullCanonicalMarkerLoadAndExpand(t *testing.T) {
+	tmpl, err := LoadSingboxTemplate([]byte(sbCanonicalTemplate))
+	if err != nil {
+		t.Fatalf("canonical-marker template rejected: %v", err)
+	}
+	data, err := tmpl.Render(fullNodes(), allOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	// "@cyrene-subrefine" does NOT contain "@subrefine" as a substring
+	// (the "@" is separated by "cyrene-"), so leak checks must test both
+	// spellings explicitly.
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if strings.Contains(out, marker) {
+			t.Fatalf("marker %q leaked into output: %s", marker, out)
+		}
+	}
+	var doc struct {
+		Outbounds []struct {
+			Tag       string   `json:"tag"`
+			Outbounds []string `json:"outbounds"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("render is not valid json: %v", err)
+	}
+	for _, ob := range doc.Outbounds {
+		switch ob.Tag {
+		case "Auto":
+			if strings.Join(ob.Outbounds, ",") != "HK-01,US-LA,JP-RT" {
+				t.Fatalf("canonical bare-marker expansion wrong: %v", ob.Outbounds)
+			}
+		case "HK":
+			if strings.Join(ob.Outbounds, ",") != "HK-01,Direct" {
+				t.Fatalf("canonical regex expansion wrong: %v", ob.Outbounds)
+			}
+		case "Available":
+			if strings.Join(ob.Outbounds, ",") != "Auto,HK,HK-01,US-LA,JP-RT,Direct" {
+				t.Fatalf("canonical mixed group expansion wrong: %v", ob.Outbounds)
+			}
+		}
+	}
+}
+
+func TestSingboxFullCanonicalMarkerValidation(t *testing.T) {
+	// Two canonical injection points must fail, exactly like the legacy form.
+	if _, err := LoadSingboxTemplate([]byte(`{"outbounds":[
+		{"type":"direct","tag":"@cyrene-subrefine"},{"type":"direct","tag":"@cyrene-subrefine"}]}`)); err == nil {
+		t.Fatal("two canonical injection points must fail")
+	}
+	// Exactly one injection across BOTH spellings: a legacy + a canonical
+	// injection point together are two, not one.
+	if _, err := LoadSingboxTemplate([]byte(`{"outbounds":[
+		{"type":"direct","tag":"@subrefine"},{"type":"direct","tag":"@cyrene-subrefine"}]}`)); err == nil {
+		t.Fatal("mixed-spelling double injection must fail")
+	}
+	// Invalid regex behind the canonical prefix must fail at load.
+	if _, err := LoadSingboxTemplate([]byte(`{"outbounds":[
+		{"type":"direct","tag":"@cyrene-subrefine"},
+		{"type":"selector","tag":"G","outbounds":["@cyrene-subrefine:("]}]}`)); err == nil {
+		t.Fatal("invalid canonical marker regex must fail at load")
+	}
+	// Error message must point at the canonical marker.
+	_, err := LoadSingboxTemplate([]byte(`{"outbounds":[]}`))
+	if err == nil || !strings.Contains(err.Error(), "@cyrene-subrefine") {
+		t.Fatalf("injection error should mention canonical marker, got %v", err)
+	}
+}
+
+func TestSingboxFullMixedMarkerSpellings(t *testing.T) {
+	// Legacy injection point, canonical group references (and vice versa in
+	// the clash test below): either spelling works at every site.
+	tmpl, err := LoadSingboxTemplate([]byte(`{
+	  "outbounds": [
+	    {"type": "direct", "tag": "Direct"},
+	    {"type": "direct", "tag": "@subrefine"},
+	    {"type": "urltest", "tag": "Auto", "outbounds": ["@cyrene-subrefine"]},
+	    {"type": "urltest", "tag": "HK", "outbounds": ["@cyrene-subrefine:(?i)(HK|港)", "Direct"]}
+	  ]
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := tmpl.Render(fullNodes(), allOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if strings.Contains(string(data), marker) {
+			t.Fatalf("marker %q leaked with mixed spellings: %s", marker, data)
+		}
+	}
+	var doc struct {
+		Outbounds []struct {
+			Tag       string   `json:"tag"`
+			Outbounds []string `json:"outbounds"`
+		} `json:"outbounds"`
+	}
+	json.Unmarshal(data, &doc)
+	for _, ob := range doc.Outbounds {
+		switch ob.Tag {
+		case "Auto":
+			if strings.Join(ob.Outbounds, ",") != "HK-01,US-LA,JP-RT" {
+				t.Fatalf("mixed-spelling bare expansion wrong: %v", ob.Outbounds)
+			}
+		case "HK":
+			if strings.Join(ob.Outbounds, ",") != "HK-01,Direct" {
+				t.Fatalf("mixed-spelling regex expansion wrong: %v", ob.Outbounds)
+			}
+		}
+	}
+}
+
+func TestSingboxFullRenderRejectsStrayCanonicalMarker(t *testing.T) {
+	tmpl, err := LoadSingboxTemplate([]byte(`{"outbounds":[{"type":"direct","tag":"@cyrene-subrefine"}],"route":{"final":"@cyrene-subrefine"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpl.Render(fullNodes(), allOpts()); err == nil || !strings.Contains(err.Error(), "outside outbounds group lists") {
+		t.Fatalf("stray canonical marker must error, got %v", err)
+	}
+}
+
+func TestClashFullCanonicalMarker(t *testing.T) {
+	tmpl, err := LoadClashFullTemplate([]byte(strings.ReplaceAll(clashTemplate, "@subrefine", "@cyrene-subrefine")))
+	if err != nil {
+		t.Fatalf("canonical clash template rejected: %v", err)
+	}
+	nodes := fullNodes()
+	nodes = append(nodes, &model.ProxyNode{Tag: "WG-DE", Type: model.ProtoWireGuard, Server: "1.2.3.4", Port: 51820, PrivateKey: "a", PeerPubKey: "b", LocalAddr: []string{"10.0.0.2/32"}})
+	data, err := tmpl.Render(nodes, allOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, marker := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if strings.Contains(out, marker) {
+			t.Fatalf("marker %q leaked: %s", marker, out)
+		}
+	}
+	for _, want := range []string{"name: HK-01", "name: WG-DE", "- HK-01", "- AUTO"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("canonical clash output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestClashFullCanonicalMarkerValidationAndStray(t *testing.T) {
+	// Mixed-spelling double injection must fail.
+	if _, err := LoadClashFullTemplate([]byte("proxies:\n  - {name: \"@subrefine\"}\n  - {name: \"@cyrene-subrefine\"}\n")); err == nil {
+		t.Fatal("mixed-spelling double injection must fail")
+	}
+	// Invalid canonical regex fails at load.
+	if _, err := LoadClashFullTemplate([]byte("proxy-groups:\n  - {name: G, type: select, proxies: [\"@cyrene-subrefine:(\"]}\nproxies:\n  - {name: \"@cyrene-subrefine\"}\n")); err == nil {
+		t.Fatal("invalid canonical marker regex must fail at load")
+	}
+	// Canonical injection with legacy group refs, plus a stray canonical
+	// marker outside the expansion sites.
+	tmpl, err := LoadClashFullTemplate([]byte("proxies:\n  - {name: \"@cyrene-subrefine\"}\nproxy-groups:\n  - {name: G, type: select, proxies: [\"@subrefine\"]}\nrules:\n  - \"MATCH,@cyrene-subrefine\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpl.Render(fullNodes(), allOpts()); err == nil || !strings.Contains(err.Error(), "outside proxies/proxy-groups lists") {
+		t.Fatalf("stray canonical marker must error, got %v", err)
+	}
+}
+
+func TestMarkerHelpersAcceptBothSpellings(t *testing.T) {
+	for _, p := range []string{"@cyrene-subrefine", "@subrefine"} {
+		if !isMarkerName(p) {
+			t.Fatalf("isMarkerName(%q) = false", p)
+		}
+		if body, ok := markerRegexBody(p + ":(?i)HK"); !ok || body != "(?i)HK" {
+			t.Fatalf("markerRegexBody(%q) = %q, %v", p+":(?i)HK", body, ok)
+		}
+		if !hasMarker([]byte("prefix " + p + " suffix")) {
+			t.Fatalf("hasMarker missed %q", p)
+		}
+	}
+	for _, s := range []string{"@cyrene-subrefine-extra", "node", "@cyrene", "@subrefineX"} {
+		if isMarkerName(s) {
+			t.Fatalf("isMarkerName(%q) = true, want false", s)
+		}
+	}
+	if _, ok := markerRegexBody("@cyrene-subrefine"); ok {
+		t.Fatal("bare marker must not parse as regex form")
+	}
+	if hasMarker([]byte(`{"tag":"HK-01"}`)) {
+		t.Fatal("hasMarker false positive")
 	}
 }

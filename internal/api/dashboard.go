@@ -172,11 +172,12 @@ func addDashboardVary(h http.Header) {
 	h.Add("Vary", "Accept-Encoding")
 }
 
-// setDashboardSecurity pins the console to its own scripts. The admin bearer
-// token is kept in localStorage, so an injected script on this origin would
-// read it; 'self' without unsafe-inline or unsafe-eval is what makes that
-// storage choice defensible. Inline style attributes stay allowed because the
-// UI sets CSS custom properties per element. font-src also accepts data:
+// setDashboardSecurity pins the console to its own scripts. The admin session
+// lives in an HttpOnly cookie, so an injected script cannot read the
+// credential — but it could still call admin APIs same-origin with the
+// ambient cookie; 'self' without unsafe-inline or unsafe-eval is what keeps
+// that script from ever running. Inline style attributes stay allowed because
+// the UI sets CSS custom properties per element. font-src also accepts data:
 // because @fontsource-variable/noto-sans-sc inlines some unicode-range subsets
 // as base64 woff2 data URIs; refusing data: in font-src silently drops those
 // CJK font slices in browsers.

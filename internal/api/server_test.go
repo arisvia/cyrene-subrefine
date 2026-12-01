@@ -55,9 +55,8 @@ func (m *mockSubManager) UserInfo(id string) (*model.SubscriptionInfo, []*model.
 
 func TestAPIServer(t *testing.T) {
 	cfg := &config.Config{
-		Host:       "127.0.0.1",
-		Port:       3000,
-		AdminToken: "my_admin_secret",
+		Host: "127.0.0.1",
+		Port: 3000,
 	}
 
 	mockSM := &mockSubManager{
@@ -75,8 +74,8 @@ func TestAPIServer(t *testing.T) {
 		},
 	}
 
-	server := api.NewServer(cfg, mockSM, nil, nil)
-	handler := server.Handler()
+	handler := testServer(t, cfg, mockSM, nil, nil, newAdminCreds(testAdminHash))
+	cookie := login(t, handler, testAdminPassword)
 
 	t.Run("Healthz", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -99,8 +98,7 @@ func TestAPIServer(t *testing.T) {
 	})
 
 	t.Run("Admin Auth Authorized", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/api/admin/info", nil)
-		req.Header.Set("Authorization", "Bearer my_admin_secret")
+		req := authed(http.MethodGet, "/api/admin/info", "", cookie)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -167,8 +165,7 @@ func TestAPIServer(t *testing.T) {
 		api.Version = "v9.9.9-test"
 		defer func() { api.Version = "dev" }()
 
-		req := httptest.NewRequest(http.MethodGet, "/api/admin/info", nil)
-		req.Header.Set("Authorization", "Bearer my_admin_secret")
+		req := authed(http.MethodGet, "/api/admin/info", "", cookie)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
@@ -228,10 +225,10 @@ func TestAPIServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123", nodes: mockSM.nodes}
-		srv := api.NewServer(cfg, mock, store, nil).Handler()
+		srv := testServer(t, cfg, mock, store, nil, newAdminCreds(testAdminHash))
+		srvCookie := login(t, srv, testAdminPassword)
 
-		req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions/sub1/nodes?refresh=1", nil)
-		req.Header.Set("Authorization", "Bearer my_admin_secret")
+		req := authed(http.MethodGet, "/api/admin/subscriptions/sub1/nodes?refresh=1", "", srvCookie)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {

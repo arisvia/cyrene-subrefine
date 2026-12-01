@@ -16,8 +16,11 @@ import (
 //	<dir>/singbox.json   official sing-box skeleton
 //	<dir>/clash.yaml     mihomo skeleton (.yml accepted)
 //
-// A broken template fails the process at startup: an operator must never
-// discover at delivery time that the full-config path was silently unloadable.
+// Templates may use either marker spelling, "@cyrene-subrefine" (canonical)
+// or the legacy "@subrefine"; marker parsing is delegated to the emitter
+// loaders, which accept both. A broken template fails the process at startup:
+// an operator must never discover at delivery time that the full-config path
+// was silently unloadable.
 type Templates struct {
 	Singbox *emitter.SingboxTemplate
 	Clash   *emitter.ClashFullTemplate

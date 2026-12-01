@@ -2,36 +2,38 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
-// A published binary must never come up protected by a credential that is
-// readable in the repository.
-func TestDefaultConfigRefusesToStart(t *testing.T) {
+// A published binary must never ship a credential that is readable in the
+// repository; with password auth the safe default is "no override", because
+// startup generates a random initial password when nothing is stored.
+func TestDefaultConfigHasNoBakedCredential(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.AdminToken != "" {
-		t.Fatalf("default admin token = %q, want empty so startup is refused", cfg.AdminToken)
+	if cfg.AdminPassword != "" {
+		t.Fatalf("default admin password = %q, want empty so startup generates one", cfg.AdminPassword)
 	}
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("Validate() = nil, want an error when no admin token is set")
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil: a missing password is initialized at startup, not refused", err)
 	}
 }
 
-func TestAdminTokenComesFromEnvironment(t *testing.T) {
-	t.Setenv("SUBREFINE_ADMIN_TOKEN", "operator-secret")
-	t.Setenv("SUBREFINE_PORT", "8080")
+func TestAdminPasswordComesFromEnvironment(t *testing.T) {
+	t.Setenv("CYRENE_ADMIN_PASSWORD", "operator-secret")
+	t.Setenv("CYRENE_PORT", "8080")
 
 	cfg := DefaultConfig()
 	LoadFromEnv(cfg)
 
-	if cfg.AdminToken != "operator-secret" {
-		t.Fatalf("AdminToken = %q, want the environment value", cfg.AdminToken)
+	if cfg.AdminPassword != "operator-secret" {
+		t.Fatalf("AdminPassword = %q, want the environment value", cfg.AdminPassword)
 	}
 	if cfg.Port != 8080 {
 		t.Fatalf("Port = %d, want 8080", cfg.Port)
 	}
 	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate() = %v, want nil once a token is supplied", err)
+		t.Fatalf("Validate() = %v, want nil", err)
 	}
 }
 
@@ -40,17 +42,53 @@ func TestAdminTokenComesFromEnvironment(t *testing.T) {
 func TestLoadFromEnvIgnoresEmptyAndInvalid(t *testing.T) {
 	os.Clearenv()
 	cfg := DefaultConfig()
-	cfg.AdminToken = "already-set"
+	cfg.AdminPassword = "already-set"
 	cfg.Port = 3000
 
-	t.Setenv("SUBREFINE_ADMIN_TOKEN", "")
-	t.Setenv("SUBREFINE_PORT", "not-a-port")
+	t.Setenv("CYRENE_ADMIN_PASSWORD", "")
+	t.Setenv("CYRENE_PORT", "not-a-port")
 	LoadFromEnv(cfg)
 
-	if cfg.AdminToken != "already-set" {
-		t.Fatalf("AdminToken = %q, want the previous value kept", cfg.AdminToken)
+	if cfg.AdminPassword != "already-set" {
+		t.Fatalf("AdminPassword = %q, want the previous value kept", cfg.AdminPassword)
 	}
 	if cfg.Port != 3000 {
 		t.Fatalf("Port = %d, want the previous value kept for an unparseable port", cfg.Port)
+	}
+}
+
+// The old pre-rename env names were removed outright (clean cutover): they
+// must have no effect, so a stale systemd unit fails loudly at login instead
+// of silently configuring a server nobody can authenticate to. The names are
+// composed at runtime so the literal prefix stays out of the tree.
+func TestLegacyEnvNamesAreIgnored(t *testing.T) {
+	os.Clearenv()
+	legacy := "SUB" + "REFINE_"
+	t.Setenv(legacy+"ADMIN_TOKEN", "stale-token")
+	t.Setenv(legacy+"PORT", "9999")
+
+	cfg := DefaultConfig()
+	LoadFromEnv(cfg)
+
+	if cfg.AdminPassword != "" {
+		t.Fatalf("AdminPassword = %q, legacy env must be ignored", cfg.AdminPassword)
+	}
+	if cfg.Port != 3000 {
+		t.Fatalf("Port = %d, legacy env must be ignored", cfg.Port)
+	}
+}
+
+// A templates path that cannot be read would silently disable full-config
+// delivery; startup must refuse it instead.
+func TestValidateRejectsUnreadableTemplatesDir(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.TemplatesDir = filepath.Join(t.TempDir(), "does-not-exist")
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate() = nil, want an error for a missing templates dir")
+	}
+
+	cfg.TemplatesDir = t.TempDir()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want nil for a real directory", err)
 	}
 }

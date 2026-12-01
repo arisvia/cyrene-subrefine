@@ -1,4 +1,4 @@
-# mihomo full-config template. The @subrefine entry in `proxies` is the
+# mihomo full-config template. The @cyrene-subrefine entry in `proxies` is the
 # injection marker: delivered nodes are spliced in place, and the
 # include-all/filter groups pick them up automatically. The listener keys
 # (mixed-port / tun / tproxy-port) are kept or dropped per the delivery
@@ -130,7 +130,7 @@ sniffer:
   - +.lan
   - localhost
 proxies:
-- name: '@subrefine'
+- name: '@cyrene-subrefine'
 proxy-groups:
 - name: Available
   type: select

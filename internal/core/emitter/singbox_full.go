@@ -12,13 +12,14 @@ import (
 // takes an operator-authored template (log/dns/route/inbounds skeleton) and
 // splices the subscription's nodes into it, producing pure official schema.
 //
-// Template markers (see fullmarkers.go):
+// Template markers (see fullmarkers.go). Both "@cyrene-subrefine" (canonical)
+// and the legacy "@subrefine" are accepted at every marker site:
 //
-//	outbounds entry   {"type":"direct","tag":"@subrefine"}  injection point,
+//	outbounds entry   {"type":"direct","tag":"@cyrene-subrefine"}  injection point,
 //	                  replaced in place by the node outbounds
-//	group reference   "outbounds": ["@subrefine"]           expands to every
+//	group reference   "outbounds": ["@cyrene-subrefine"]           expands to every
 //	                  delivered node tag
-//	regex group       "outbounds": ["@subrefine:(?i)(HK|港)"] expands to the
+//	regex group       "outbounds": ["@cyrene-subrefine:(?i)(HK|港)"] expands to the
 //	                  node tags matching the regex (substring search, like the
 //	                  fork clients' urltest "include")
 
@@ -48,7 +49,7 @@ func LoadSingboxTemplate(data []byte) (*SingboxTemplate, error) {
 		if !ok {
 			continue
 		}
-		if m["tag"] == markerPrefix {
+		if tag, _ := m["tag"].(string); isMarkerName(tag) {
 			injections++
 		}
 		if refs, ok := m["outbounds"].([]any); ok {
@@ -62,7 +63,7 @@ func LoadSingboxTemplate(data []byte) (*SingboxTemplate, error) {
 		}
 	}
 	if injections != 1 {
-		return nil, fmt.Errorf(`sing-box template needs exactly one {"type":"direct","tag":"%s"} injection outbound, found %d`, markerPrefix, injections)
+		return nil, fmt.Errorf(`sing-box template needs exactly one {"type":"direct","tag":"%s"} injection outbound (legacy "%s" also accepted), found %d`, canonicalMarkerPrefix, markerPrefix, injections)
 	}
 
 	return &SingboxTemplate{raw: data, regexes: regexes}, nil
@@ -110,7 +111,7 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 	for _, ob := range list {
 		if m, ok := ob.(map[string]any); ok {
 			tag, _ := m["tag"].(string)
-			if tag != "" && tag != markerPrefix {
+			if tag != "" && !isMarkerName(tag) {
 				used[tag] = 1
 				if tp, _ := m["type"].(string); tp == "direct" && directTag == "" {
 					directTag = tag
@@ -142,7 +143,7 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 			rendered = append(rendered, ob)
 			continue
 		}
-		if m["tag"] == markerPrefix {
+		if tag, _ := m["tag"].(string); isMarkerName(tag) {
 			rendered = append(rendered, nodeOutbounds...)
 			continue
 		}
@@ -185,7 +186,7 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 		return nil, fmt.Errorf("sing-box template render: %w", err)
 	}
 	if hasMarker(out) {
-		return nil, fmt.Errorf("sing-box template contains %s markers outside outbounds group lists", markerPrefix)
+		return nil, fmt.Errorf("sing-box template contains %s markers outside outbounds group lists", canonicalMarkerPrefix)
 	}
 	return out, nil
 }

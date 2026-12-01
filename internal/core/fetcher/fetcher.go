@@ -45,7 +45,7 @@ func (f *Fetcher) FetchSubscription(ctx context.Context, subURL string, customUA
 	if customUA != "" {
 		req.Header.Set("User-Agent", customUA)
 	} else {
-		req.Header.Set("User-Agent", "v2rayN/6.23 subrefine/1.0")
+		req.Header.Set("User-Agent", "v2rayN/6.23 cyrene-subrefine/1.0")
 	}
 
 	resp, err := f.client.Do(req)

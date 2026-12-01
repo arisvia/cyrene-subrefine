@@ -8,48 +8,60 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/cyrene-subrefine/internal/api"
 	"github.com/arisvia/cyrene-subrefine/internal/config"
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
-func newAuthServer(t *testing.T) (http.Handler, *mockSubManager) {
+// authFixture bundles a handler with its logged-in session cookie; the
+// credential is the shared test password hash.
+type authFixture struct {
+	handler http.Handler
+	cookie  *http.Cookie
+	mock    *mockSubManager
+}
+
+func newAuthFixture(t *testing.T) authFixture {
 	t.Helper()
 	store, err := storage.New(t.TempDir())
 	if err != nil {
 		t.Fatalf("init storage: %v", err)
 	}
 	mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123"}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "my_admin_secret"}
-	return api.NewServer(cfg, mock, store, nil).Handler(), mock
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, mock, store, nil, newAdminCreds(testAdminHash))
+	return authFixture{handler: h, cookie: login(t, h, testAdminPassword), mock: mock}
 }
 
-func adminReq(body string) *http.Request {
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/subscriptions", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer my_admin_secret")
-	return req
+func newAuthServer(t *testing.T) (http.Handler, *mockSubManager) {
+	t.Helper()
+	f := newAuthFixture(t)
+	return f.handler, f.mock
 }
 
-// The admin tier guards a single shared bearer token, so repeated failures must
+func (f authFixture) adminReq(body string) *http.Request {
+	return authed(http.MethodPost, "/api/admin/subscriptions", body, f.cookie)
+}
+
+// The admin tier guards a password-derived session, so repeated failures must
 // stop being free before an unattended script can grind through candidates.
 func TestAdminAuthFailuresAreThrottled(t *testing.T) {
-	handler, _ := newAuthServer(t)
+	f := newAuthFixture(t)
 
 	for i := range 20 {
 		req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-		req.Header.Set("Authorization", "Bearer wrong")
+		req.Header.Set("Authorization", "Bearer wrong-session")
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+		f.handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d: status = %d, want 401", i+1, rec.Code)
 		}
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-	req.Header.Set("Authorization", "Bearer wrong")
+	req.Header.Set("Authorization", "Bearer wrong-session")
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	f.handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status = %d, want 429 after the failure budget", rec.Code)
@@ -58,38 +70,77 @@ func TestAdminAuthFailuresAreThrottled(t *testing.T) {
 		t.Fatal("429 must carry Retry-After so the console can back off")
 	}
 
-	// The throttle must not outlive the credential: a correct token still works
-	// for a *different* client address.
-	other := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-	other.Header.Set("Authorization", "Bearer my_admin_secret")
+	// The throttle is per address: a valid session from a different client
+	// still works while the attacker's bucket is locked.
+	other := authed(http.MethodGet, "/api/admin/subscriptions", "", f.cookie)
 	other.RemoteAddr = "198.51.100.7:4444"
 	otherRec := httptest.NewRecorder()
-	handler.ServeHTTP(otherRec, other)
+	f.handler.ServeHTTP(otherRec, other)
 	if otherRec.Code != http.StatusOK {
 		t.Fatalf("other client status = %d, want 200 (throttle is per address)", otherRec.Code)
+	}
+
+	// Login shares the same budget: the locked address cannot even try the
+	// password endpoint, correct password or not.
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"`+testAdminPassword+`"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("locked login status = %d, want 429 (shared budget)", loginRec.Code)
+	}
+}
+
+// Wrong passwords burn the same budget as invalid sessions, so an unattended
+// script cannot switch to the login endpoint and keep grinding for free.
+func TestLoginFailuresAreThrottled(t *testing.T) {
+	f := newAuthFixture(t)
+
+	for i := range 20 {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong-password"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want 401", i+1, rec.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong-password"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("status = %d Retry-After = %q, want 429 with Retry-After", rec.Code, rec.Header().Get("Retry-After"))
+	}
+
+	// The admin tier is locked too: same address, same budget.
+	adminRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(adminRec, authed(http.MethodGet, "/api/admin/subscriptions", "", f.cookie))
+	if adminRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("admin status = %d, want 429 (shared budget)", adminRec.Code)
 	}
 }
 
 // A successful login resets the budget, so an operator who mistypes repeatedly
 // is never locked out by their own earlier mistakes once they get it right.
 func TestSuccessfulAuthClearsFailureBudget(t *testing.T) {
-	handler, _ := newAuthServer(t)
+	f := newAuthFixture(t)
 
 	for range 19 {
-		req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-		req.Header.Set("Authorization", "Bearer wrong")
-		handler.ServeHTTP(httptest.NewRecorder(), req)
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong-password"}`))
+		req.Header.Set("Content-Type", "application/json")
+		f.handler.ServeHTTP(httptest.NewRecorder(), req)
 	}
 
-	ok := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-	ok.Header.Set("Authorization", "Bearer my_admin_secret")
-	handler.ServeHTTP(httptest.NewRecorder(), ok)
+	// The real login endpoint clears the budget on success.
+	login(t, f.handler, testAdminPassword)
 
 	for range 19 {
 		req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions", nil)
-		req.Header.Set("Authorization", "Bearer wrong")
+		req.Header.Set("Authorization", "Bearer wrong-session")
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+		f.handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("after a success, status = %d, want 401", rec.Code)
 		}
@@ -99,7 +150,7 @@ func TestSuccessfulAuthClearsFailureBudget(t *testing.T) {
 // Configuration the delivery engine would silently ignore must be refused at the
 // save boundary, because the console makes a typo one keystroke away.
 func TestAdminSaveRejectsUnusableConfig(t *testing.T) {
-	handler, _ := newAuthServer(t)
+	f := newAuthFixture(t)
 
 	cases := []struct {
 		name    string
@@ -146,7 +197,7 @@ func TestAdminSaveRejectsUnusableConfig(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, adminReq(tc.body))
+			f.handler.ServeHTTP(rec, f.adminReq(tc.body))
 
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400 (body %q)", rec.Code, rec.Body.String())
@@ -163,7 +214,7 @@ func TestAdminSaveRejectsUnusableConfig(t *testing.T) {
 
 	// A partially recognizable allow-list is still accepted, and a valid body saves.
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, adminReq(`{"id":"ok","name":"OK","token":"t","sources":["ss://a@b:1"],"pipeline":[{"type":"filter","types":["ss","bogus"]},{"type":"sort","by":"tag","order":"desc"}]}`))
+	f.handler.ServeHTTP(rec, f.adminReq(`{"id":"ok","name":"OK","token":"t","sources":["ss://a@b:1"],"pipeline":[{"type":"filter","types":["ss","bogus"]},{"type":"sort","by":"tag","order":"desc"}]}`))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("valid save: status = %d, want 200 (body %q)", rec.Code, rec.Body.String())
 	}
@@ -172,18 +223,17 @@ func TestAdminSaveRejectsUnusableConfig(t *testing.T) {
 // A disabled subscription is expected in stored data (e2e off1, the enable
 // toggle); its preview is a client-visible conflict, not a 500.
 func TestAdminPreviewOfDisabledSubIs409(t *testing.T) {
-	handler, _ := newAuthServer(t)
+	f := newAuthFixture(t)
 
 	seed := httptest.NewRecorder()
-	handler.ServeHTTP(seed, adminReq(`{"id":"off","token":"t","sources":["ss://a@b:1"],"enabled":false}`))
+	f.handler.ServeHTTP(seed, f.adminReq(`{"id":"off","token":"t","sources":["ss://a@b:1"],"enabled":false}`))
 	if seed.Code != http.StatusOK {
 		t.Fatalf("seed save: status = %d (%s)", seed.Code, seed.Body.String())
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/admin/subscriptions/off/nodes", nil)
-	req.Header.Set("Authorization", "Bearer my_admin_secret")
+	req := authed(http.MethodGet, "/api/admin/subscriptions/off/nodes", "", f.cookie)
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	f.handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("disabled preview: status = %d, want 409 (%s)", rec.Code, rec.Body.String())
@@ -194,24 +244,23 @@ func TestAdminPreviewOfDisabledSubIs409(t *testing.T) {
 }
 
 func TestAdminDeleteInvalidatesDeliveryCache(t *testing.T) {
-	handler, mock := newAuthServer(t)
+	f := newAuthFixture(t)
 
 	seed := httptest.NewRecorder()
-	handler.ServeHTTP(seed, adminReq(`{"id":"bye","token":"t","sources":["ss://a@b:1"]}`))
+	f.handler.ServeHTTP(seed, f.adminReq(`{"id":"bye","token":"t","sources":["ss://a@b:1"]}`))
 	if seed.Code != http.StatusOK {
 		t.Fatalf("seed save: status = %d", seed.Code)
 	}
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/admin/subscriptions/bye", nil)
-	req.Header.Set("Authorization", "Bearer my_admin_secret")
+	req := authed(http.MethodDelete, "/api/admin/subscriptions/bye", "", f.cookie)
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	f.handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete: status = %d, want 200", rec.Code)
 	}
-	if len(mock.invalidated) != 1 || mock.invalidated[0] != "bye" {
-		t.Fatalf("invalidated = %v, want [bye] so cached nodes are released", mock.invalidated)
+	if len(f.mock.invalidated) != 1 || f.mock.invalidated[0] != "bye" {
+		t.Fatalf("invalidated = %v, want [bye] so cached nodes are released", f.mock.invalidated)
 	}
 }
 
@@ -224,17 +273,17 @@ func TestAdminDeletePersistenceErrorIs500(t *testing.T) {
 		t.Fatalf("init storage: %v", err)
 	}
 	mock := &mockSubManager{expectedID: "haunt", expectedToken: "t"}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "my_admin_secret"}
-	handler := api.NewServer(cfg, mock, flakyStore{store}, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	handler := testServer(t, cfg, mock, flakyStore{store}, nil, newAdminCreds(testAdminHash))
+	cookie := login(t, handler, testAdminPassword)
 
 	seed := httptest.NewRecorder()
-	handler.ServeHTTP(seed, adminReq(`{"id":"haunt","token":"t","sources":["ss://a@b:1"]}`))
+	handler.ServeHTTP(seed, authed(http.MethodPost, "/api/admin/subscriptions", `{"id":"haunt","token":"t","sources":["ss://a@b:1"]}`, cookie))
 	if seed.Code != http.StatusOK {
 		t.Fatalf("seed save: status = %d", seed.Code)
 	}
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/admin/subscriptions/haunt", nil)
-	req.Header.Set("Authorization", "Bearer my_admin_secret")
+	req := authed(http.MethodDelete, "/api/admin/subscriptions/haunt", "", cookie)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -266,16 +315,16 @@ func TestSingboxDeliveryAnnouncesWireGuardSkip(t *testing.T) {
 			Method: "aes-128-gcm", Password: "p"},
 	}
 	mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123", nodes: nodes}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "x"}
-	handler := api.NewServer(cfg, mock, nil, nil).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	handler := testServer(t, cfg, mock, nil, nil, newAdminCreds(testAdminHash))
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/sub1?token=tok123&target=sing-box", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("X-Subrefine-Skipped"); got != "wireguard=1" {
-		t.Fatalf("X-Subrefine-Skipped = %q, want wireguard=1", got)
+	if got := rec.Header().Get("X-Cyrene-Subrefine-Skipped"); got != "wireguard=1" {
+		t.Fatalf("X-Cyrene-Subrefine-Skipped = %q, want wireguard=1", got)
 	}
 	var doc struct {
 		Outbounds []map[string]any `json:"outbounds"`
@@ -299,7 +348,7 @@ func TestSingboxDeliveryAnnouncesWireGuardSkip(t *testing.T) {
 	mock.nodes = nodes[1:]
 	rec3 := httptest.NewRecorder()
 	handler.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/s/sub1?token=tok123&target=sing-box", nil))
-	if got, ok := rec3.Header()["X-Subrefine-Skipped"]; ok || (len(got) == 1 && got[0] == "") {
+	if got, ok := rec3.Header()["X-Cyrene-Subrefine-Skipped"]; ok || (len(got) == 1 && got[0] == "") {
 		t.Fatalf("header present for a complete delivery: %v", got)
 	}
 	if !strings.Contains(rec3.Body.String(), "SS-1") {
@@ -307,8 +356,9 @@ func TestSingboxDeliveryAnnouncesWireGuardSkip(t *testing.T) {
 	}
 }
 
-// The console keeps the admin bearer token in localStorage, so shipped scripts
-// must stay same-origin-only for that choice to be safe.
+// The console session lives in an HttpOnly cookie, but an injected same-origin
+// script could still call admin APIs with the ambient cookie — shipped scripts
+// must stay same-origin-only for the whole model to be safe.
 func TestDashboardSendsHardeningHeaders(t *testing.T) {
 	handler, _ := newAuthServer(t)
 
@@ -344,5 +394,123 @@ func TestUnknownAPIPathIsNotTheShell(t *testing.T) {
 		if rec.Code == http.StatusOK && strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
 			t.Fatalf("POST %s returned the console shell: %d %q", path, rec.Code, rec.Header().Get("Content-Type"))
 		}
+	}
+}
+
+// With a trusted append-mode proxy the real peer is the RIGHTMOST XFF entry;
+// the leftmost is client-chosen and must not select the throttle bucket.
+func TestClientKeyTakesRightmostForwardedEntry(t *testing.T) {
+	creds := newAdminCreds(testAdminHash)
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, TrustProxy: true}
+	h := testServer(t, cfg, &mockSubManager{}, nil, nil, creds)
+
+	// Burn the budget of the real peer (203.0.113.9) while spoofing a
+	// rotating leftmost entry; a leftmost-keyed limiter would never lock.
+	for range 20 {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", "198.51.100.7, 203.0.113.9")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"`+testAdminPassword+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", "192.0.2.1, 203.0.113.9")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("spoofed leftmost entry escaped the lock: %d", rec.Code)
+	}
+}
+
+// Attempts are counted BEFORE the memory-hard verify: once the budget is
+// burned, even the correct password is refused until the window lapses, and
+// a concurrent burst cannot all slip under a budget that only records
+// completed failures.
+func TestLoginBurstIsThrottled(t *testing.T) {
+	h, _ := newAuthAPI(t)
+	for range 20 {
+		postJSON(h, "/api/auth/login", `{"password":"wrong"}`, nil)
+	}
+	const burst = 16
+	results := make(chan int, burst)
+	for range burst {
+		go func() {
+			rec := postJSON(h, "/api/auth/login", `{"password":"`+testAdminPassword+`"}`, nil)
+			results <- rec.Code
+		}()
+	}
+	for range burst {
+		if code := <-results; code != http.StatusTooManyRequests {
+			t.Fatalf("locked-out burst got %d, want 429 for every attempt", code)
+		}
+	}
+}
+
+// The current-password re-check on /api/auth/password consumes the same
+// failure budget as login: a held session must not be an unthrottled
+// cracking channel.
+func TestPasswordChangeFailuresAreThrottled(t *testing.T) {
+	h, _ := newAuthAPI(t)
+	cookie := login(t, h, testAdminPassword)
+	for i := range 20 {
+		rec := postJSON(h, "/api/auth/password", `{"currentPassword":"wrong","password":"new-password"}`, cookie)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("attempt %d: status = %d, want 403", i, rec.Code)
+		}
+	}
+	// The 21st attempt hits the burned budget — even with the right current
+	// password, proving the re-check is throttled like login.
+	rec := postJSON(h, "/api/auth/password", `{"currentPassword":"`+testAdminPassword+`","password":"new-password"}`, cookie)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("after 20 failures: status = %d, want 429", rec.Code)
+	}
+}
+
+// Cookie-authenticated mutations must reject cross-site requests and
+// non-JSON content types (the no-cors text/plain form vector).
+func TestMutationsRejectCrossSiteAndNonJSON(t *testing.T) {
+	f := newAuthFixture(t)
+
+	req := f.adminReq(`{"id":"x","sources":["ss://a@b:1"]}`)
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST: %d, want 403", rec.Code)
+	}
+
+	req = f.adminReq(`{"id":"x","sources":["ss://a@b:1"]}`)
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("same-site subdomain POST: %d, want 403", rec.Code)
+	}
+
+	req = f.adminReq(`{"id":"x","sources":["ss://a@b:1"]}`)
+	req.Header.Set("Content-Type", "text/plain")
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("text/plain POST: %d, want 415", rec.Code)
+	}
+
+	// DELETE carries no body; the origin check is its CSRF layer.
+	req = authed(http.MethodDelete, "/api/admin/subscriptions/x", "", f.cookie)
+	req.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin DELETE: %d, want 403", rec.Code)
+	}
+
+	// Same-origin JSON still passes the guards (reaches validation).
+	req = f.adminReq(`{"id":"x","sources":["ss://a@b:1"]}`)
+	req.Header.Set("Origin", "http://127.0.0.1:3000")
+	req.Host = "127.0.0.1:3000"
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnsupportedMediaType {
+		t.Fatalf("same-origin JSON rejected: %d", rec.Code)
 	}
 }

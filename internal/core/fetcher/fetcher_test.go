@@ -43,3 +43,29 @@ func TestFetchRejectsOversizedBody(t *testing.T) {
 		t.Fatalf("err = %v, want an oversize rejection", err)
 	}
 }
+
+// The default upstream UA identifies cyrene-subrefine; a custom UA must
+// still override it completely.
+func TestFetchUserAgentDefaultAndOverride(t *testing.T) {
+	var gotUA string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		w.Write([]byte("trojan://tp@2.2.2.2:443#Node\n"))
+	}))
+	defer upstream.Close()
+
+	f := fetcher.New(5 * time.Second)
+	if _, _, err := f.FetchSubscription(context.Background(), upstream.URL, ""); err != nil {
+		t.Fatal(err)
+	}
+	if gotUA != "v2rayN/6.23 cyrene-subrefine/1.0" {
+		t.Fatalf("default User-Agent = %q, want v2rayN/6.23 cyrene-subrefine/1.0", gotUA)
+	}
+
+	if _, _, err := f.FetchSubscription(context.Background(), upstream.URL, "clash.meta/1.19"); err != nil {
+		t.Fatal(err)
+	}
+	if gotUA != "clash.meta/1.19" {
+		t.Fatalf("custom User-Agent = %q, want clash.meta/1.19", gotUA)
+	}
+}

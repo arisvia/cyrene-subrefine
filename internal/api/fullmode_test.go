@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arisvia/cyrene-subrefine/internal/api"
 	"github.com/arisvia/cyrene-subrefine/internal/config"
 	"github.com/arisvia/cyrene-subrefine/internal/core/emitter"
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
@@ -87,8 +86,8 @@ func fullTestNodes() []*model.ProxyNode {
 func newFullModeServer(t *testing.T) http.Handler {
 	t.Helper()
 	mock := &mockSubManager{expectedID: "sub1", expectedToken: "tok123", nodes: fullTestNodes()}
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "adm"}
-	return api.NewServer(cfg, mock, nil, fullTestRegistry(t)).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	return testServer(t, cfg, mock, nil, fullTestRegistry(t), newAdminCreds(testAdminHash))
 }
 
 func inboundTypes(t *testing.T, body []byte) map[string]bool {
@@ -116,11 +115,11 @@ func TestSingboxFullDelivery(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("X-Subrefine-Full"); got != "singbox" {
-		t.Fatalf("X-Subrefine-Full = %q", got)
+	if got := rec.Header().Get("X-Cyrene-Subrefine-Full"); got != "singbox" {
+		t.Fatalf("X-Cyrene-Subrefine-Full = %q", got)
 	}
-	if got := rec.Header().Get("X-Subrefine-Skipped"); got != "wireguard=1" {
-		t.Fatalf("X-Subrefine-Skipped = %q", got)
+	if got := rec.Header().Get("X-Cyrene-Subrefine-Skipped"); got != "wireguard=1" {
+		t.Fatalf("X-Cyrene-Subrefine-Skipped = %q", got)
 	}
 	body := rec.Body.String()
 	for _, key := range []string{"dns", "route", "inbounds", "log"} {
@@ -171,8 +170,8 @@ func TestClashFullDelivery(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d", rec.Code)
 	}
-	if got := rec.Header().Get("X-Subrefine-Full"); got != "clash" {
-		t.Fatalf("X-Subrefine-Full = %q", got)
+	if got := rec.Header().Get("X-Cyrene-Subrefine-Full"); got != "clash" {
+		t.Fatalf("X-Cyrene-Subrefine-Full = %q", got)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, "type: wireguard") || strings.Contains(body, "@subrefine") {
@@ -190,7 +189,7 @@ func TestFragmentDefault(t *testing.T) {
 	h := newFullModeServer(t)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/sub1?token=tok123&target=sing-box", nil))
-	if rec.Header().Get("X-Subrefine-Full") != "" || !strings.Contains(rec.Body.String(), `"outbounds"`) {
+	if rec.Header().Get("X-Cyrene-Subrefine-Full") != "" || !strings.Contains(rec.Body.String(), `"outbounds"`) {
 		t.Fatalf("bare delivery must serve the fragment: %s", rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
@@ -201,20 +200,20 @@ func TestFragmentDefault(t *testing.T) {
 }
 
 func TestFullDeliveryEmptyNodes(t *testing.T) {
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "adm"}
-	h := api.NewServer(cfg, &mockSubManager{expectedID: "sub1", expectedToken: "tok123"}, nil, fullTestRegistry(t)).Handler()
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, &mockSubManager{expectedID: "sub1", expectedToken: "tok123"}, nil, fullTestRegistry(t), newAdminCreds(testAdminHash))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/sub1?token=tok123&target=sing-box&full=1", nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("X-Subrefine-Full") != "empty-nodes" {
-		t.Fatalf("empty nodes: %d header=%q", rec.Code, rec.Header().Get("X-Subrefine-Full"))
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Cyrene-Subrefine-Full") != "empty-nodes" {
+		t.Fatalf("empty nodes: %d header=%q", rec.Code, rec.Header().Get("X-Cyrene-Subrefine-Full"))
 	}
 }
 
 func TestAdminTemplatesReportsOptions(t *testing.T) {
-	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, AdminToken: "adm"}
-	h := api.NewServer(cfg, &mockSubManager{}, nil, fullTestRegistry(t)).Handler()
-	req := httptest.NewRequest(http.MethodGet, "/api/admin/templates", nil)
-	req.Header.Set("Authorization", "Bearer adm")
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000}
+	h := testServer(t, cfg, &mockSubManager{}, nil, fullTestRegistry(t), newAdminCreds(testAdminHash))
+	cookie := login(t, h, testAdminPassword)
+	req := authed(http.MethodGet, "/api/admin/templates", "", cookie)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

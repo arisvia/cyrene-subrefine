@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -9,11 +8,17 @@ import (
 )
 
 type Config struct {
-	Host         string `json:"host" yaml:"host"`
-	Port         int    `json:"port" yaml:"port"`
-	AdminToken   string `json:"admin_token" yaml:"admin_token"`
-	DataDir      string `json:"data_dir" yaml:"data_dir"`
-	DashboardDir string `json:"dashboard_dir" yaml:"dashboard_dir"`
+	Host string `json:"host" yaml:"host"`
+	Port int    `json:"port" yaml:"port"`
+	// AdminPassword is an optional startup override: when set, it is hashed
+	// and persisted on EVERY boot (revoking existing sessions). When empty,
+	// the stored credential in <data>/admin.json wins, and a fresh install
+	// generates and prints an initial password instead. No credential ships
+	// with the binary, so a deployment can never come up protected by a
+	// secret that is public in the repository.
+	AdminPassword string `json:"admin_password" yaml:"admin_password"`
+	DataDir       string `json:"data_dir" yaml:"data_dir"`
+	DashboardDir  string `json:"dashboard_dir" yaml:"dashboard_dir"`
 	// TrustProxy makes the auth limiter key off X-Forwarded-For. Only enable it
 	// when a proxy you control rewrites that header, otherwise any client can
 	// pick its own throttle bucket by sending a header.
@@ -25,24 +30,20 @@ type Config struct {
 
 func DefaultConfig() *Config {
 	return &Config{
-		Host: "0.0.0.0",
-		Port: 3000,
-		// No token ships with the binary: an operator must supply one, so a
-		// deployment can never come up protected by a credential that is public
-		// in the repository.
-		AdminToken: "",
-		DataDir:    "./data",
+		Host:          "0.0.0.0",
+		Port:          3000,
+		AdminPassword: "",
+		DataDir:       "./data",
 	}
 }
 
-// Validate reports configuration that would start an unsafe server.
+// Validate reports configuration that would start an unsafe server. A missing
+// admin password is NOT unsafe: startup initializes one (generated on first
+// run), so unlike the old static token there is nothing to refuse here.
 func (c *Config) Validate() error {
-	if c.AdminToken == "" {
-		return errors.New("no admin token configured; set SUBREFINE_ADMIN_TOKEN (systemd: Environment=SUBREFINE_ADMIN_TOKEN=...)")
-	}
 	if c.TemplatesDir != "" {
 		if st, err := os.Stat(c.TemplatesDir); err != nil || !st.IsDir() {
-			return fmt.Errorf("SUBREFINE_TEMPLATES=%q is not a readable directory", c.TemplatesDir)
+			return fmt.Errorf("CYRENE_TEMPLATES=%q is not a readable directory", c.TemplatesDir)
 		}
 	}
 	return nil
@@ -53,29 +54,29 @@ func LoadFromEnv(cfg *Config) {
 	if cfg == nil {
 		return
 	}
-	if host := os.Getenv("SUBREFINE_HOST"); host != "" {
+	if host := os.Getenv("CYRENE_HOST"); host != "" {
 		cfg.Host = host
 	}
-	if portStr := os.Getenv("SUBREFINE_PORT"); portStr != "" {
+	if portStr := os.Getenv("CYRENE_PORT"); portStr != "" {
 		if p, err := strconv.Atoi(portStr); err == nil && p > 0 && p <= 65535 {
 			cfg.Port = p
 		}
 	}
-	if token := os.Getenv("SUBREFINE_ADMIN_TOKEN"); token != "" {
-		cfg.AdminToken = token
+	if pw := os.Getenv("CYRENE_ADMIN_PASSWORD"); pw != "" {
+		cfg.AdminPassword = pw
 	}
-	if dataDir := os.Getenv("SUBREFINE_DATA_DIR"); dataDir != "" {
+	if dataDir := os.Getenv("CYRENE_DATA_DIR"); dataDir != "" {
 		cfg.DataDir = dataDir
 	}
-	if dir := os.Getenv("SUBREFINE_DASHBOARD"); dir != "" {
+	if dir := os.Getenv("CYRENE_DASHBOARD"); dir != "" {
 		cfg.DashboardDir = dir
 	}
-	if v := os.Getenv("SUBREFINE_TRUST_PROXY"); v != "" {
+	if v := os.Getenv("CYRENE_TRUST_PROXY"); v != "" {
 		if trust, err := strconv.ParseBool(v); err == nil {
 			cfg.TrustProxy = trust
 		}
 	}
-	if dir := os.Getenv("SUBREFINE_TEMPLATES"); dir != "" {
+	if dir := os.Getenv("CYRENE_TEMPLATES"); dir != "" {
 		cfg.TemplatesDir = dir
 	}
 }

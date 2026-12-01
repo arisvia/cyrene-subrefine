@@ -11,8 +11,8 @@ import (
 
 // authWindow is how long failed admin authentications are remembered, and
 // authMaxFailures how many are tolerated within it. The limit is deliberately
-// generous: it exists to stop an unattended script grinding through a bearer
-// token, not to punish an operator who mistypes once or twice.
+// generous: it exists to stop an unattended script grinding through password
+// or session candidates, not to punish an operator who mistypes once or twice.
 const (
 	authWindow      = 5 * time.Minute
 	authMaxFailures = 20
@@ -21,6 +21,10 @@ const (
 type failureRecord struct {
 	count   int
 	firstAt time.Time
+	// locked marks a bucket that has already tripped the limit. Eviction
+	// must never drop a live lockout to make room for a fresh (possibly
+	// spoofed) bucket, or flooding distinct keys would reset real locks.
+	locked bool
 }
 
 // AuthLimiter throttles repeated failed admin authentication per client
@@ -44,12 +48,19 @@ func NewAuthLimiter(trustProxy bool) *AuthLimiter {
 
 // clientKey resolves the address bucket a request counts against. A reverse
 // proxy collapses every browser onto one address, so X-Forwarded-For is only
-// consulted when the operator declares the fronting proxy trustworthy.
+// consulted when the operator declares the fronting proxy trustworthy — and
+// then from the RIGHT: append-mode proxies ($proxy_add_x_forwarded_for) add
+// the real peer as the last entry, while everything left of it is whatever
+// the client chose to send. Taking the leftmost entry would let an attacker
+// rotate buckets at will and defeat the throttle entirely.
 func (l *AuthLimiter) clientKey(r *http.Request) string {
 	if l.trustProp {
 		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-			origin := strings.TrimSpace(strings.Split(fwd, ",")[0])
-			if origin != "" {
+			parts := strings.Split(fwd, ",")
+			origin := strings.TrimSpace(parts[len(parts)-1])
+			// Only a literal IP is a usable bucket; anything else falls back
+			// to the socket address rather than trusting a crafted token.
+			if net.ParseIP(origin) != nil {
 				return origin
 			}
 		}
@@ -77,6 +88,7 @@ func (l *AuthLimiter) retryAfter(key string) time.Duration {
 	if rec.count < authMaxFailures {
 		return 0
 	}
+	rec.locked = true
 	return authWindow - age
 }
 
@@ -100,16 +112,27 @@ func (l *AuthLimiter) recordFailure(key string) {
 		return
 	}
 	if now.Sub(rec.firstAt) > authWindow {
-		rec.count, rec.firstAt = 1, now
+		rec.count, rec.firstAt, rec.locked = 1, now, false
 		return
 	}
 	rec.count++
+	if rec.count >= authMaxFailures {
+		rec.locked = true
+	}
 }
 
+// evictOldestLocked drops the oldest UNLOCKED bucket. A live lockout is never
+// evicted: otherwise an attacker flooding fresh (spoofed) keys could evict
+// their own lock and keep grinding. When every bucket is locked the map may
+// temporarily exceed its soft bound — bounded by the window sweep — which is
+// preferable to resetting a real lockout.
 func (l *AuthLimiter) evictOldestLocked(now time.Time) {
 	var oldestKey string
 	var oldest time.Time
 	for k, v := range l.failures {
+		if v.locked {
+			continue
+		}
 		if oldestKey == "" || v.firstAt.Before(oldest) {
 			oldestKey, oldest = k, v.firstAt
 		}

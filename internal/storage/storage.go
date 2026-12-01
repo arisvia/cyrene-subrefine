@@ -110,7 +110,8 @@ type Store struct {
 }
 
 func New(dataDir string) (*Store, error) {
-	if err := os.MkdirAll(dataDir, 0755); err != nil {
+	// 0700: the directory holds delivery tokens and upstream credentials.
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, fmt.Errorf("create data dir failed: %w", err)
 	}
 
@@ -344,12 +345,11 @@ func (s *Store) saveKeys() error {
 	return atomicWrite(s.keysPath, data)
 }
 
+// atomicWrite persists data owner-only: subscriptions.json and keys.json hold
+// delivery tokens and upstream airport credentials, so a world-readable file
+// would hand any local user the whole node set without an admin login.
 func atomicWrite(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicWriteMode(path, data, 0o600)
 }
 
 func cloneSubscription(sub *Subscription) *Subscription {
