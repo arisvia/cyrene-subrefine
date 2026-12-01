@@ -3,7 +3,6 @@ package api_test
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +12,7 @@ import (
 	"github.com/arisvia/cyrene-subrefine/internal/api"
 	"github.com/arisvia/cyrene-subrefine/internal/config"
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
+	"github.com/arisvia/cyrene-subrefine/internal/service"
 	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
@@ -27,7 +27,7 @@ type keyMock struct {
 
 func (m *keyMock) GetSubscription(id, token string) ([]*model.ProxyNode, error) {
 	if _, ok := m.keys[token]; !ok {
-		return nil, errors.New("forbidden")
+		return nil, service.ErrUnauthorized
 	}
 	return m.nodes, nil
 }
@@ -35,7 +35,7 @@ func (m *keyMock) GetSubscription(id, token string) ([]*model.ProxyNode, error) 
 func (m *keyMock) Resolve(id, token string) (*storage.Subscription, *storage.SubKeyRef, []*model.ProxyNode, error) {
 	ref, ok := m.keys[token]
 	if !ok {
-		return nil, nil, nil, errors.New("forbidden")
+		return nil, nil, nil, service.ErrUnauthorized
 	}
 	return &storage.Subscription{ID: id, Enabled: true}, ref, m.nodes, nil
 }
