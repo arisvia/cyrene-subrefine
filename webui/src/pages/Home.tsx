@@ -80,7 +80,7 @@ const Home: Component = () => {
               </span>
               <div class="min-w-0">
                 <div class="text-xl font-semibold text-foreground tabular-nums leading-none">{formatNumber(kpi.value)}</div>
-                <div class="mt-1 text-[11px] text-faint truncate">{kpi.label}</div>
+                <div class="mt-1 text-2xs text-faint truncate">{kpi.label}</div>
               </div>
             </Card>
           )}
@@ -95,7 +95,7 @@ const Home: Component = () => {
                 ? <Skeleton class="h-5 w-10" />
                 : formatNumber(nodeMix().nodes)}
             </div>
-            <div class="mt-1 text-[11px] text-faint truncate">{t('overview.nodesTotal')}</div>
+            <div class="mt-1 text-2xs text-faint truncate">{t('overview.nodesTotal')}</div>
           </div>
         </Card>
       </div>
@@ -126,7 +126,7 @@ const Home: Component = () => {
                   {sub => (
                     <div class="flex items-center gap-2 rounded-control border border-glass-border bg-surface-inset/50 px-3 py-2">
                       <span class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{sub.name || sub.id}</span>
-                      <span class="shrink-0 text-[11px] text-faint tabular-nums">
+                      <span class="shrink-0 text-2xs text-faint tabular-nums">
                         {sub.updated_at ? timeAgo(new Date(sub.updated_at * 1000).toISOString(), timeUnitsFor(t)) : t('subs.never')}
                       </span>
                       <A href={`/subscriptions?edit=${encodeURIComponent(sub.id)}`} class="pill shrink-0">{t('common.edit')}</A>
@@ -148,17 +148,17 @@ const Home: Component = () => {
             <dt class="text-faint">{t('overview.subscribePath')}</dt>
             <dd class="text-right font-mono text-foreground">/s/{'{id}'}</dd>
           </dl>
-          <p class="text-[11px] text-faint">{t('overview.runtimeHint')}</p>
+          <p class="text-2xs text-faint">{t('overview.runtimeHint')}</p>
 
           <div class="space-y-1.5 pt-1">
             <h3 class="text-xs font-medium text-muted">{t('settings.endpoints')}</h3>
             <Show when={subs.subs().length} fallback={
-              <div class="text-[11px] text-faint">{t('overview.noSubs')}</div>
+              <div class="text-2xs text-faint">{t('overview.noSubs')}</div>
             }>
               <For each={subs.subs().slice(0, 3)}>
                 {sub => (
                   <div class="flex items-center gap-1.5">
-                    <span class="w-24 shrink-0 truncate text-[11px] text-faint">{sub.id}</span>
+                    <span class="w-24 shrink-0 truncate text-2xs text-faint">{sub.id}</span>
                     <For each={DELIVERY_OPTIONS}>
                       {opt => (
                         <button type="button" class="pill" title={t(opt.hintKey)}

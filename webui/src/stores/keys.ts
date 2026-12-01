@@ -11,6 +11,8 @@ export interface KeysStore {
   create: (name: string, token?: string) => Promise<AdminKey | null>
   update: (id: string, patch: { name?: string; token?: string }) => Promise<AdminKey | null>
   remove: (id: string, cascade?: boolean) => Promise<boolean>
+  /** Drop all credential-bearing state (logout / revoked session). */
+  clear: () => void
 }
 
 function createKeysStore(): KeysStore {
@@ -60,7 +62,12 @@ function createKeysStore(): KeysStore {
     }
   }
 
-  return { keys, loading, error, byId: id => keys().find(k => k.id === id), load, create, update, remove }
+  function clear() {
+    setKeys([])
+    setError('')
+  }
+
+  return { keys, loading, error, byId: id => keys().find(k => k.id === id), load, create, update, remove, clear }
 }
 
 let store: KeysStore | undefined

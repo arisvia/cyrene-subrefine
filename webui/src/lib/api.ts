@@ -2,7 +2,6 @@ import { toast } from 'cyrene-ui'
 import { t } from '@/i18n'
 
 const BASE = ''
-const TOKEN_KEY = 'subrefine_admin_token'
 
 export class ApiError extends Error {
   status: number
@@ -12,27 +11,6 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.status = status
   }
-}
-
-/**
- * Admin bearer token. subrefine has no session endpoint: the token is the
- * configured SUBREFINE_ADMIN_TOKEN, entered once and kept in localStorage.
- */
-let adminToken = ''
-try {
-  adminToken = localStorage.getItem(TOKEN_KEY) || ''
-} catch { /* storage disabled (private mode): stay unauthenticated in memory */ }
-
-export function getAdminToken(): string {
-  return adminToken
-}
-
-export function setAdminToken(value: string): void {
-  adminToken = value
-  try {
-    if (value) localStorage.setItem(TOKEN_KEY, value)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch { /* ignore quota / disabled storage */ }
 }
 
 type UnauthorizedHandler = () => void
@@ -64,11 +42,10 @@ function showApiToast(msg: string) {
   toast.error(msg)
 }
 
+// Cookie-session auth: the browser carries the HttpOnly session cookie on
+// every same-origin request; no Authorization header is ever attached here.
 async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { ...options.headers }
-  if (adminToken && !('Authorization' in headers)) {
-    headers['Authorization'] = 'Bearer ' + adminToken
-  }
 
   const opts: RequestInit = {
     method: options.method ?? 'GET',

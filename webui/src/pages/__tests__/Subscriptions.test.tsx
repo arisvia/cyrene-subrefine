@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { MemoryRouter, Route } from '@solidjs/router'
 import { setLocale } from '@/i18n'
-import { setAdminToken } from '@/lib/api'
 import { resetSubscriptionsStoreForTesting } from '@/stores/subscriptions'
 import { resetAuthStoreForTesting } from '@/stores/auth'
 import Subscriptions from '../Subscriptions'
@@ -24,7 +23,6 @@ describe('Subscriptions page', () => {
     vi.restoreAllMocks()
     resetSubscriptionsStoreForTesting()
     resetAuthStoreForTesting()
-    setAdminToken('admin-token')
   })
 
   it('keeps an added pipeline step in the editor', async () => {

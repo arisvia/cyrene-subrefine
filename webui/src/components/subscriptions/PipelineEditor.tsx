@@ -152,7 +152,7 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
 
                 <Show when={step.type === 'filter'}>
                   <div class="mt-2 space-y-1.5">
-                    <div class="flex items-center gap-1.5 text-[11px] font-medium text-faint">
+                    <div class="flex items-center gap-1.5 text-2xs font-medium text-faint">
                       {t('pipeline.field.types')}
                       <Show when={!(step.types ?? []).length}>
                         <Badge tone="gray">{t('pipeline.keepAll')}</Badge>
@@ -178,7 +178,7 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
 
                 <Show when={step.type === 'decorate'}>
                   <div class="mt-2 flex items-center gap-2 pl-[9.5rem]">
-                    <span class="text-[11px] font-medium text-faint shrink-0">{t('pipeline.field.insecure')}</span>
+                    <span class="text-2xs font-medium text-faint shrink-0">{t('pipeline.field.insecure')}</span>
                     <div class="w-48">
                       <Select
                         size="sm"
@@ -195,7 +195,7 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
                   </div>
                 </Show>
 
-                <div class="mt-1.5 pl-[9.5rem] text-[11px] text-faint">
+                <div class="mt-1.5 pl-[9.5rem] text-2xs text-faint">
                   {t(`pipeline.desc.${step.type}`)}
                 </div>
               </div>

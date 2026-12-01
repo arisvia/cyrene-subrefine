@@ -13,9 +13,9 @@ export interface SubrefineLogoProps {
  */
 export const SubrefineLogo: Component<SubrefineLogoProps> = props => {
   const uid = createUniqueId()
-  const liquidId = `subrefine-liquid-${uid}`
-  const specularId = `subrefine-specular-${uid}`
-  const coreId = `subrefine-core-${uid}`
+  const liquidId = `cyrene-subrefine-liquid-${uid}`
+  const specularId = `cyrene-subrefine-specular-${uid}`
+  const coreId = `cyrene-subrefine-core-${uid}`
 
   return (
     <svg
@@ -25,7 +25,7 @@ export const SubrefineLogo: Component<SubrefineLogoProps> = props => {
       class={props.class}
       width={props.size}
       height={props.size}
-      aria-label="subrefine"
+      aria-label="cyrene-subrefine"
     >
       <defs>
         <linearGradient id={liquidId} x1="10%" y1="0%" x2="90%" y2="100%">

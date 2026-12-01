@@ -1,19 +1,21 @@
 import { createRoot, createSignal, type Accessor } from 'solid-js'
-import { api, getAdminToken, setAdminToken, setOnUnauthorized, ApiError } from '@/lib/api'
+import { api, apiPost, setOnUnauthorized, ApiError } from '@/lib/api'
 import type { AdminInfo } from '@/types/domain'
+import { useSubscriptionsStore } from './subscriptions'
+import { useKeysStore } from './keys'
 
 export interface AuthStore {
-  /** True once a token has been accepted by the server. */
+  /** True once the server accepted the password-session cookie. */
   authenticated: Accessor<boolean>
   /** True after the first probe resolved (authenticated or not). */
   checked: Accessor<boolean>
   busy: Accessor<boolean>
   error: Accessor<string>
   info: Accessor<AdminInfo | null>
-  hasToken: Accessor<boolean>
-  login: (token: string) => Promise<boolean>
+  login: (password: string) => Promise<boolean>
   logout: () => void
   probe: () => Promise<void>
+  changePassword: (currentPassword: string, password: string) => Promise<boolean>
 }
 
 function createAuthStore(): AuthStore {
@@ -22,13 +24,20 @@ function createAuthStore(): AuthStore {
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal('')
   const [info, setInfo] = createSignal<AdminInfo | null>(null)
-  const [hasToken, setHasToken] = createSignal(getAdminToken() !== '')
 
-  // subrefine authenticates per request; a 401 means the stored token is stale
-  // or wrong, so drop the session and let the shell show the login overlay.
+  // cyrene-subrefine authenticates via an HttpOnly session cookie; a 401 means
+  // the session expired or was revoked, so drop it and let the shell show the
+  // login overlay. Credential-bearing store state (delivery tokens, node
+  // previews) must not survive the session it was fetched under.
+  const purgeSessionData = () => {
+    useSubscriptionsStore().clear()
+    useKeysStore().clear()
+  }
   setOnUnauthorized(() => {
     setAuthenticated(false)
     setInfo(null)
+    setChecked(true)
+    purgeSessionData()
   })
 
   async function fetchInfo(silent: boolean): Promise<AdminInfo | null> {
@@ -40,29 +49,32 @@ function createAuthStore(): AuthStore {
     }
   }
 
-  async function login(token: string): Promise<boolean> {
-    const trimmed = token.trim()
-    if (!trimmed) return false
+  async function login(password: string): Promise<boolean> {
+    // Trim only for the emptiness check: the password itself is submitted
+    // verbatim, or a whitespace-edged password set via Settings/env could
+    // never be typed back in.
+    if (!password.trim()) return false
     setBusy(true)
     setError('')
-    setAdminToken(trimmed)
-    setHasToken(true)
     try {
+      await apiPost('/api/auth/login', { password }, { silent: true })
       const res = await fetchInfo(false)
       if (res) {
         setInfo(res)
         setAuthenticated(true)
         return true
       }
-      // Wrong token: clear it so the next request is anonymous again.
-      setAdminToken('')
-      setHasToken(false)
       setAuthenticated(false)
       setError('bad')
       return false
-    } catch {
-      // Network/API failure: keep the token, the caller surfaces the error toast.
-      setError('network')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setError('bad')
+      } else if (err instanceof ApiError && err.status === 429) {
+        setError('rateLimited')
+      } else {
+        setError('network')
+      }
       return false
     } finally {
       setBusy(false)
@@ -71,35 +83,63 @@ function createAuthStore(): AuthStore {
   }
 
   function logout() {
-    setAdminToken('')
-    setHasToken(false)
+    // Fire-and-forget: the local state resets immediately even if the server
+    // is unreachable; the cookie expires server-side on its own schedule.
+    void apiPost('/api/auth/logout', undefined, { silent: true }).catch(() => undefined)
     setAuthenticated(false)
     setInfo(null)
     setError('')
+    purgeSessionData()
   }
 
   async function probe() {
-    if (!getAdminToken()) {
-      setChecked(true)
-      return
-    }
     try {
-      const res = await fetchInfo(true)
-      if (res) {
-        setInfo(res)
+      const res = await api<{ authenticated?: boolean }>('/api/auth/status', { silent: true })
+      if (res?.authenticated) {
         setAuthenticated(true)
+        try {
+          const resInfo = await fetchInfo(true)
+          if (resInfo) setInfo(resInfo)
+        } catch { /* info is cosmetic; the session itself is valid */ }
       } else {
-        setAdminToken('')
-        setHasToken(false)
+        setAuthenticated(false)
+        purgeSessionData()
       }
     } catch {
-      // Service unreachable: stay unauthenticated but keep the stored token.
+      // Service unreachable or anonymous: stay unauthenticated.
+      setAuthenticated(false)
+      purgeSessionData()
     } finally {
       setChecked(true)
     }
   }
 
-  return { authenticated, checked, busy, error, info, hasToken, login, logout, probe }
+  async function changePassword(currentPassword: string, password: string): Promise<boolean> {
+    setBusy(true)
+    setError('')
+    try {
+      await apiPost('/api/auth/password', { currentPassword, password }, { silent: true })
+      const res = await fetchInfo(true)
+      if (res) setInfo(res)
+      return true
+    } catch (err) {
+      // 403 = the credential re-check failed while the session stays valid
+      // (the server distinguishes it from a 401 revoked session, which the
+      // api layer's unauthorized handler already turned into a login gate).
+      if (err instanceof ApiError && (err.status === 403 || err.status === 401)) {
+        setError('bad')
+      } else if (err instanceof ApiError && err.status === 429) {
+        setError('rateLimited')
+      } else {
+        setError('network')
+      }
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return { authenticated, checked, busy, error, info, login, logout, probe, changePassword }
 }
 
 let store: AuthStore | undefined

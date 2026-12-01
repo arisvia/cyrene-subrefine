@@ -185,7 +185,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
                   label={t('delivery.ipv6')}
                   onChange={setIpv6}
                 />
-                <div class="text-[11px] text-faint">{t('delivery.fullHint')}</div>
+                <div class="text-2xs text-faint">{t('delivery.fullHint')}</div>
               </Show>
             </div>
           </Show>
@@ -199,7 +199,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
               onFocus={e => e.currentTarget.select()}
               class="ui-control border w-full rounded-control bg-surface-inset/60 px-3 py-2 font-mono text-xs text-foreground select-all"
             />
-            <div class="pt-1.5 text-[11px] text-faint font-mono">
+            <div class="pt-1.5 text-2xs text-faint font-mono">
               token: {maskKey(token())}
             </div>
           </div>

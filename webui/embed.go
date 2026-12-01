@@ -1,5 +1,5 @@
 // Package webui embeds the built console (Vite output of ../webui/dist) so the
-// whole panel ships inside the single subrefine binary.
+// whole panel ships inside the single cyrene-subrefine binary.
 package webui
 
 import (

@@ -1,32 +1,46 @@
 // Layout shell adapted from cyrene-gateway webui (src/components/layout/LoginModal.tsx);
-// credential model is subrefine's static bearer token instead of a session.
-import { createSignal, Show, type Component } from 'solid-js'
+// credential model is cyrene-subrefine's password session (HttpOnly cookie).
+import { createSignal, Show, onMount, onCleanup, type Component } from 'solid-js'
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from '@/i18n'
-import { Input, Button, Alert, IconKey } from 'cyrene-ui'
+import { Input, Button, Alert, IconLock } from 'cyrene-ui'
 import { SubrefineLogo } from '@/components/ui/SubrefineLogo'
 import { ThemeToggle, LanguageToggle } from './Sidebar'
 
 export const LoginModal: Component = () => {
   const auth = useAuthStore()
   const { t } = useI18n()
-  const [token, setToken] = createSignal('')
+  const [password, setPassword] = createSignal('')
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal('')
 
+  // The gate is a modal dialog: lock background scroll while it shows. The
+  // shell behind is inert (App.tsx), so focus cannot escape; autoFocus on the
+  // password input lands focus inside the dialog.
+  onMount(() => {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    onCleanup(() => { document.body.style.overflow = previous })
+  })
+
   const handleSubmit = async (e?: Event) => {
     e?.preventDefault()
-    const val = token().trim()
-    if (!val || loading()) return
+    // Trim only for the emptiness check; submit verbatim so whitespace-edged
+    // passwords set via Settings/env remain enterable.
+    if (!password().trim() || loading()) return
 
     setLoading(true)
     setError('')
     try {
-      const ok = await auth.login(val)
+      const ok = await auth.login(password())
       if (ok) {
-        setToken('')
+        setPassword('')
+      } else if (auth.error() === 'network') {
+        setError(t('api.networkError'))
+      } else if (auth.error() === 'rateLimited') {
+        setError(t('login.tooManyAttempts'))
       } else {
-        setError(auth.error() === 'network' ? t('api.networkError') : t('login.error'))
+        setError(t('login.error'))
       }
     } catch {
       setError(t('login.error'))
@@ -36,8 +50,13 @@ export const LoginModal: Component = () => {
   }
 
   return (
-    <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-overlay backdrop-blur-sm animate-fade-in">
-      <div class="absolute top-4 right-4 flex items-center gap-2 z-10">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('login.title')}
+      class="fixed inset-0 z-modal-host flex items-center justify-center p-4 bg-overlay backdrop-blur-sm animate-fade-in"
+    >
+      <div class="absolute top-4 right-4 flex items-center gap-2 z-raised">
         <LanguageToggle />
         <ThemeToggle />
       </div>
@@ -55,22 +74,22 @@ export const LoginModal: Component = () => {
         </Show>
 
         <form onSubmit={handleSubmit} class="w-full space-y-4">
-          <div class="relative">
-            <Input
-              type="password"
-              class="w-full h-11 pr-10"
-              ariaLabel={t('login.placeholder')}
-              placeholder={t('login.placeholder')}
-              value={token()}
-              onInput={setToken}
-              disabled={loading()}
-            />
-            <div class="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
-              <IconKey size={16} />
-            </div>
-          </div>
+          <Input
+            type="password"
+            size="lg"
+            prefix={<IconLock size={16} class="text-muted" />}
+            passwordToggle
+            autoFocus
+            autoComplete="current-password"
+            class="w-full"
+            ariaLabel={t('login.passwordPlaceholder')}
+            placeholder={t('login.passwordPlaceholder')}
+            value={password()}
+            onInput={setPassword}
+            disabled={loading()}
+          />
 
-          <Button type="submit" variant="primary" loading={loading()} disabled={!token().trim()} class="w-full justify-center">
+          <Button type="submit" variant="primary" loading={loading()} disabled={!password().trim()} class="w-full justify-center">
             {t('login.submit')}
           </Button>
         </form>

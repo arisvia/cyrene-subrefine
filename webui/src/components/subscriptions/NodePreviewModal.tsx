@@ -88,7 +88,7 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
                   <div class="flex items-center gap-3 rounded-control border border-glass-border bg-surface-inset/50 px-3 py-2">
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-sm font-medium text-foreground">{node.tag}</div>
-                      <div class="truncate text-[11px] text-faint font-mono">
+                      <div class="truncate text-2xs text-faint font-mono">
                         {node.server}:{node.port}
                         <Show when={node.path}> · {node.path}</Show>
                         <Show when={node.network && node.network !== 'tcp'}> · {node.network}</Show>

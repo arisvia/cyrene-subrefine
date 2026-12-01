@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => ({
   },
   server: {
     port: 20137,
-    // 后端端口可注入：默认 3000，与 subrefine 默认监听端口一致
+    // 后端端口可注入：默认 3000，与 cyrene-subrefine 默认监听端口一致
     // 用法：SR_PORT=3000 npm run dev
     proxy: {
       '/api': backend(),

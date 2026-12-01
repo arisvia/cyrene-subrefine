@@ -246,7 +246,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
                           const p = subs.preview(props.initial!.id)
                           return (
                             <div class="space-y-1.5 border-t border-glass-border/50 pt-2">
-                              <div class="text-[11px] text-faint">{t('subs.keyNodesHint')}</div>
+                              <div class="text-2xs text-faint">{t('subs.keyNodesHint')}</div>
                               <Show when={p.loading}>
                                 <div class="text-xs text-faint">{t('preview.loading')}</div>
                               </Show>
@@ -273,7 +273,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
                                 </For>
                               </div>
                               <Show when={stale() > 0}>
-                                <div class="text-[11px] text-faint">{t('subs.keyStale', { count: stale() })}</div>
+                                <div class="text-2xs text-faint">{t('subs.keyStale', { count: stale() })}</div>
                               </Show>
                             </div>
                           )
@@ -296,7 +296,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
             ariaLabel={t('subs.sources')}
             onInput={setSourcesText}
           />
-          <div class="pt-1 text-[11px] text-faint tabular-nums">{t('subs.sourcesCount', { count: sources().length })}</div>
+          <div class="pt-1 text-2xs text-faint tabular-nums">{t('subs.sourcesCount', { count: sources().length })}</div>
         </FormField>
 
         <FormField label={t('subs.userAgent')} hint={t('subs.userAgentHint')}>
@@ -317,7 +317,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
               {s => {
                 const used = (s.upload ?? 0) + (s.download ?? 0)
                 return (
-                  <div class="flex items-baseline justify-between gap-2 text-[11px] font-mono">
+                  <div class="flex items-baseline justify-between gap-2 text-2xs font-mono">
                     <span class="truncate text-faint" title={s.source}>{s.source.replace(/^https?:\/\//, '').slice(0, 42)}</span>
                     <Show when={!s.error} fallback={
                       <span class="shrink-0 truncate max-w-64 text-danger" title={s.error}>{s.error}</span>

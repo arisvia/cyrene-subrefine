@@ -19,7 +19,7 @@ let _themeStore: ThemeStore | null = null
 
 export function useThemeStore(): ThemeStore {
   if (!_themeStore) {
-    _themeStore = createThemeStore({ storagePrefix: 'subrefine' })
+    _themeStore = createThemeStore({ storagePrefix: 'cyrene-subrefine' })
   }
   return _themeStore
 }

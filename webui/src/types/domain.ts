@@ -154,6 +154,8 @@ export interface NodePreview {
 
 export interface AdminInfo {
   status: string
+  /** Service identity reported by the backend, e.g. "cyrene-subrefine". */
+  name?: string
   version: string
   host: string
   port: number

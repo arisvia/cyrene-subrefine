@@ -178,7 +178,7 @@ const Subscriptions: Component = () => {
                               {sub.enabled ? t('common.enabled') : t('common.disabled')}
                             </Badge>
                           </div>
-                          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint font-mono">
+                          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-faint font-mono">
                             <span>{t('subs.sourcesCount', { count: (sub.sources ?? []).length })}</span>
                             <span>key: {maskKey(sub.token)}</span>
                             <Show when={sub.updated_at}>
@@ -187,7 +187,7 @@ const Subscriptions: Component = () => {
                               })}</span>
                             </Show>
                           </div>
-                          <div class="mt-1.5 text-[11px] text-muted truncate">{chain(sub.pipeline)}</div>
+                          <div class="mt-1.5 text-2xs text-muted truncate">{chain(sub.pipeline)}</div>
                           <Show when={state().info} keyed>
                             {info => {
                               const used = (info.upload ?? 0) + (info.download ?? 0)
@@ -195,7 +195,7 @@ const Subscriptions: Component = () => {
                               const expired = !!info.expire && info.expire * 1000 < Date.now()
                               const soon = !!info.expire && !expired && info.expire - Date.now() / 1000 < 7 * 86400
                               return (
-                                <div class="mt-1.5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-surface-inset/60 px-2 py-1 text-[11px] font-mono">
+                                <div class="mt-1.5 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-surface-inset/60 px-2 py-1 text-2xs font-mono">
                                   <Show when={info.expire}>
                                     <span class={expired ? 'text-danger' : soon ? 'text-warning' : 'text-muted'}>
                                       {t('subs.expires')}: <span class="text-foreground">{formatExpiry(info.expire)}</span>
@@ -233,7 +233,7 @@ const Subscriptions: Component = () => {
                       </div>
 
                       <div class="flex flex-wrap items-center gap-1.5 border-t border-glass-border/60 pt-2.5">
-                        <span class="mr-0.5 inline-flex items-center gap-1 text-[11px] text-faint">
+                        <span class="mr-0.5 inline-flex items-center gap-1 text-2xs text-faint">
                           <IconLink size={11} />{t('subs.linksLabel')}
                         </span>
                         <For each={DELIVERY_OPTIONS}>
@@ -244,7 +244,7 @@ const Subscriptions: Component = () => {
                           )}
                         </For>
                         <Show when={state().nodes.length}>
-                          <span class="ml-auto inline-flex items-center gap-1 text-[11px] text-faint tabular-nums">
+                          <span class="ml-auto inline-flex items-center gap-1 text-2xs text-faint tabular-nums">
                             <IconZap size={11} class="text-accent" />
                             {t('subs.nodeCount', { count: state().nodes.length })}
                           </span>

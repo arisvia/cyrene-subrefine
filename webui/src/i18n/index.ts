@@ -6,7 +6,7 @@ import { enUS } from './en-US'
 
 export * from './types'
 
-const STORAGE_KEY = 'subrefine_locale'
+const STORAGE_KEY = 'cyrene-subrefine_locale'
 
 function getInitialLocale(): Locale {
   let initial: Locale = 'zh-CN'

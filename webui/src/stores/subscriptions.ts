@@ -29,6 +29,8 @@ export interface SubscriptionsStore {
   remove: (id: string) => Promise<boolean>
   runPreview: (id: string, force?: boolean) => Promise<void>
   totals: Accessor<{ subs: number; enabled: number; sources: number; operators: number }>
+  /** Drop all credential-bearing state (logout / revoked session). */
+  clear: () => void
 }
 
 function createSubscriptionsStore(): SubscriptionsStore {
@@ -151,7 +153,16 @@ function createSubscriptionsStore(): SubscriptionsStore {
     return task
   }
 
-  return { subs, loading, error, byId, preview, load, save, remove, runPreview, totals }
+  // Logout must not leave delivery tokens and node credentials resident in
+  // memory, and the loaded latch must reset so the next login refetches.
+  function clear() {
+    setSubs([])
+    setPreviews({})
+    setError('')
+    loaded = false
+  }
+
+  return { subs, loading, error, byId, preview, load, save, remove, runPreview, totals, clear }
 }
 
 let store: SubscriptionsStore | undefined

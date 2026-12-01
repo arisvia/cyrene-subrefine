@@ -115,7 +115,7 @@ const KeysPage: Component = () => {
             <IconKey size={14} />{t('keys.add')}
           </Button>
         </div>
-        <div class="pt-2 text-[11px] text-faint">{t('keys.tokenHint')}</div>
+        <div class="pt-2 text-2xs text-faint">{t('keys.tokenHint')}</div>
       </Card>
 
       <Show when={store.loading() && !store.keys().length}>
@@ -161,7 +161,7 @@ const KeysPage: Component = () => {
                 </Show>
                 <span class="ml-auto flex items-center gap-1.5">
                   <Show when={busy() === k.id}>
-                    <span class="text-[11px] text-faint">…</span>
+                    <span class="text-2xs text-faint">…</span>
                   </Show>
                   <IconButton size="sm" onClick={() => void rotate(k)} aria-label={t('keys.rotate')} title={t('keys.rotate')}>
                     <IconRotateCcw size={13} />

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEffect, createRoot } from 'solid-js'
-import { setAdminToken } from '@/lib/api'
 import { resetSubscriptionsStoreForTesting, useSubscriptionsStore } from '@/stores/subscriptions'
 import type { ProxyNode, Subscription } from '@/types/domain'
 
@@ -23,16 +22,16 @@ describe('subscriptions store', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     resetSubscriptionsStoreForTesting()
-    setAdminToken('admin-token')
   })
 
-  it('attaches the admin bearer token to every request', async () => {
+  it('relies on the session cookie without an Authorization header', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json([sub()]))
     global.fetch = fetchMock
     await useSubscriptionsStore().load()
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer admin-token')
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(init.credentials).toBe('same-origin')
   })
 
   it('drops cached node previews after a save so the edit takes effect', async () => {

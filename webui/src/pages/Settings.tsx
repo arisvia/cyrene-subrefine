@@ -1,8 +1,8 @@
-import { type Component, For } from 'solid-js'
+import { type Component, For, createSignal, Show } from 'solid-js'
 import { useI18n, setLocale, type Locale, type I18nKey } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore, THEME_COLOR_OPTIONS, type ThemeColorId } from '@/stores/theme'
-import { Badge, Button, Card, PageHeader, Segmented, IconGlobe, IconMoon, IconSun, IconTrash, toast } from 'cyrene-ui'
+import { Alert, Button, Card, FormField, Input, PageHeader, Segmented, IconGlobe, IconMoon, IconSun, toast } from 'cyrene-ui'
 import { formatVersion } from '@/lib/format'
 
 const THEME_COLOR_I18N: Record<ThemeColorId, { name: I18nKey; desc: I18nKey }> = {
@@ -16,6 +16,38 @@ const Settings: Component = () => {
   const { t, locale } = useI18n()
   const auth = useAuthStore()
   const theme = useThemeStore()
+  const [currentPw, setCurrentPw] = createSignal('')
+  const [newPw, setNewPw] = createSignal('')
+  const [confirmPw, setConfirmPw] = createSignal('')
+  const [pwError, setPwError] = createSignal('')
+
+  async function handleChangePassword(e: Event) {
+    e.preventDefault()
+    if (auth.busy()) return
+    // Code points, matching the server's utf8.RuneCountInString rule.
+    if ([...newPw()].length < 6) {
+      setPwError(t('settings.passwordMinLength'))
+      return
+    }
+    if (newPw() !== confirmPw()) {
+      setPwError(t('settings.passwordMismatch'))
+      return
+    }
+    setPwError('')
+    const ok = await auth.changePassword(currentPw(), newPw())
+    if (ok) {
+      setCurrentPw('')
+      setNewPw('')
+      setConfirmPw('')
+      toast.success(t('settings.passwordChanged'))
+    } else if (auth.error() === 'bad') {
+      setPwError(t('settings.currentPasswordWrong'))
+    } else if (auth.error() === 'rateLimited') {
+      setPwError(t('login.tooManyAttempts'))
+    } else {
+      setPwError(t('api.networkError'))
+    }
+  }
 
   const localeOptions: { value: Locale; label: string }[] = [
     { value: 'zh-CN', label: '简体中文' },
@@ -62,7 +94,7 @@ const Settings: Component = () => {
                       <span class={`h-7 w-7 shrink-0 rounded-lg bg-gradient-to-br ${option.gradient}`} />
                       <span class="min-w-0">
                         <span class="block text-xs font-medium truncate">{t(THEME_COLOR_I18N[option.id].name)}</span>
-                        <span class="block text-[11px] text-faint truncate">{t(THEME_COLOR_I18N[option.id].desc)}</span>
+                        <span class="block text-2xs text-faint truncate">{t(THEME_COLOR_I18N[option.id].desc)}</span>
                       </span>
                     </button>
                   )
@@ -80,30 +112,68 @@ const Settings: Component = () => {
           </div>
         </Card>
 
-        <Card class="p-5 space-y-3">
+        <Card class="p-5 space-y-4">
           <h2 class="text-sm font-semibold text-foreground">{t('settings.security')}</h2>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="min-w-0">
-              <div class="text-xs text-muted">{t('settings.adminToken')}</div>
-              <div class="mt-1 inline-flex items-center gap-2">
-                <Badge tone={auth.hasToken() ? 'green' : 'gray'}>
-                  {auth.hasToken() ? t('settings.adminTokenStored') : t('settings.adminTokenNone')}
-                </Badge>
-              </div>
+          <p class="text-xs text-muted leading-relaxed">{t('settings.passwordHint')}</p>
+
+          <Show when={pwError()}>
+            <Alert variant="danger" class="text-left">{pwError()}</Alert>
+          </Show>
+
+          <form onSubmit={handleChangePassword} class="space-y-3">
+            <FormField label={t('settings.currentPassword')}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                passwordToggle
+                class="w-full"
+                ariaLabel={t('settings.currentPassword')}
+                placeholder={t('settings.currentPasswordPlaceholder')}
+                value={currentPw()}
+                onInput={setCurrentPw}
+                disabled={auth.busy()}
+              />
+            </FormField>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <FormField label={t('settings.newPassword')}>
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  passwordToggle
+                  class="w-full"
+                  ariaLabel={t('settings.newPassword')}
+                  placeholder={t('settings.newPasswordPlaceholder')}
+                  value={newPw()}
+                  onInput={setNewPw}
+                  disabled={auth.busy()}
+                />
+              </FormField>
+              <FormField label={t('settings.confirmPassword')}>
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  passwordToggle
+                  class="w-full"
+                  ariaLabel={t('settings.confirmPassword')}
+                  placeholder={t('settings.confirmPasswordPlaceholder')}
+                  value={confirmPw()}
+                  onInput={setConfirmPw}
+                  disabled={auth.busy()}
+                />
+              </FormField>
             </div>
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={!auth.hasToken()}
-              onClick={() => {
-                auth.logout()
-                toast.success(t('login.loggedOut'))
-              }}
-            >
-              <IconTrash size={13} />
-              {t('settings.clearToken')}
-            </Button>
-          </div>
+            <div class="flex justify-end">
+              <Button
+                type="submit"
+                size="sm"
+                variant="primary"
+                loading={auth.busy()}
+                disabled={!currentPw() || !newPw() || !confirmPw()}
+              >
+                {t('settings.changePassword')}
+              </Button>
+            </div>
+          </form>
         </Card>
 
         <Card class="p-5 space-y-3">
