@@ -256,11 +256,11 @@ func parseSingboxOutbound(proto string, raw []byte) (*model.ProxyNode, error) {
 			Server:   t.Server,
 			Port:     t.Port,
 			Password: t.Password,
-			Security: model.SecurityTLS,
+			Security: model.SecurityNone,
 			Network:  model.TransportTCP,
 			Detour:   t.Detour,
 		}
-		applySingboxTLS(node, t.TLS, true)
+		applySingboxTLS(node, t.TLS, false)
 		applySingboxTransport(node, t.Transport)
 		return node, nil
 

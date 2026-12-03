@@ -58,7 +58,12 @@ func ToSingboxOutbound(n *model.ProxyNode) (map[string]any, error) {
 
 	case model.ProtoTrojan:
 		out["password"] = n.Password
-		out["tls"] = buildSingboxTLS(n, true, false)
+		// Trojan is TLS by definition, but an explicit security=none node
+		// (plain-text trojan-go deployments) must not be force-upgraded: the
+		// handshake would fail against a server that speaks no TLS.
+		if n.Security != model.SecurityNone {
+			out["tls"] = buildSingboxTLS(n, true, false)
+		}
 		if tr := buildSingboxTransport(n); tr != nil {
 			out["transport"] = tr
 		}

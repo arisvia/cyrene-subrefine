@@ -253,3 +253,31 @@ func TestParseSubscriptionStripsUTF8BOM(t *testing.T) {
 		t.Fatalf("BOM subscription parse failed: err=%v nodes=%+v", err, nodes)
 	}
 }
+
+func TestTrojanSecurityNoneSingboxRoundTrip(t *testing.T) {
+	orig, err := parser.ParseURI("trojan://pw@1.2.3.4:443?security=none#PlainTrojan")
+	if err != nil {
+		t.Fatalf("ParseURI: %v", err)
+	}
+	if orig.Security != model.SecurityNone {
+		t.Fatalf("Security = %q, want %q", orig.Security, model.SecurityNone)
+	}
+	sbJSON, err := emitter.ToSingboxJSON([]*model.ProxyNode{orig})
+	if err != nil {
+		t.Fatalf("ToSingboxJSON: %v", err)
+	}
+	if strings.Contains(string(sbJSON), `"tls"`) {
+		t.Fatalf("security=none trojan unexpectedly emitted tls block:\n%s", sbJSON)
+	}
+	reparsed, err := parser.ParseSingbox(sbJSON)
+	if err != nil || len(reparsed) != 1 {
+		t.Fatalf("ParseSingbox: err=%v len=%d", err, len(reparsed))
+	}
+	if reparsed[0].Security != model.SecurityNone {
+		t.Fatalf("sing-box round-trip upgraded security=none to %q", reparsed[0].Security)
+	}
+	uriOut, err := emitter.ToURI(reparsed[0])
+	if err != nil || !strings.Contains(uriOut, "security=none") {
+		t.Fatalf("URI output lost security=none: err=%v uri=%s", err, uriOut)
+	}
+}

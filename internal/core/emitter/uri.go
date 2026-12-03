@@ -231,6 +231,12 @@ func emitHysteria2(n *model.ProxyNode) (string, error) {
 			v.Set("obfs-password", n.ObfsPass)
 		}
 	}
+	if n.UpMbps > 0 {
+		v.Set("upmbps", strconv.Itoa(n.UpMbps))
+	}
+	if n.DownMbps > 0 {
+		v.Set("downmbps", strconv.Itoa(n.DownMbps))
+	}
 	if n.Ports != "" {
 		v.Set("mport", n.Ports)
 	}
