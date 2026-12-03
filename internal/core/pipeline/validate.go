@@ -33,6 +33,9 @@ func ValidateSteps(steps []storage.PipelineStep) error {
 		}
 		switch step.Type {
 		case "rename":
+			if step.Pattern == "" {
+				return at(fmt.Errorf("pattern is required (an empty pattern would rewrite every tag)"))
+			}
 			if err := compileIfSet(step.Pattern); err != nil {
 				return at(fmt.Errorf("invalid pattern: %w", err))
 			}
@@ -45,6 +48,16 @@ func ValidateSteps(steps []storage.PipelineStep) error {
 			}
 			if err := validateTypes(step.Types); err != nil {
 				return at(err)
+			}
+		case "decorate":
+			if step.Fingerprint != "" && !knownFingerprints[step.Fingerprint] {
+				return at(fmt.Errorf("unknown uTLS fingerprint %q (supported: chrome, firefox, safari, edge, ios, android, random)", step.Fingerprint))
+			}
+			// A detour names an outbound the client config must define; an
+			// arbitrary string here renders a sing-box config that refuses to
+			// load. Restrict to tag-shaped identifiers so typos surface now.
+			if step.Detour != "" && !detourTagRe.MatchString(step.Detour) {
+				return at(fmt.Errorf("detour %q must be a valid outbound tag (letters, digits, _-. )", step.Detour))
 			}
 		case "sort":
 			switch step.By {
@@ -75,6 +88,15 @@ func compileIfSet(pattern string) error {
 	_, err := regexp.Compile(pattern)
 	return err
 }
+
+// knownFingerprints mirrors the uTLS presets sing-box accepts and the console
+// offers; "random" is sing-box's randomized ClientHello.
+var knownFingerprints = map[string]bool{
+	"chrome": true, "firefox": true, "safari": true, "edge": true,
+	"ios": true, "android": true, "random": true,
+}
+
+var detourTagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 // validateTypes rejects a protocol allow-list that matches nothing. Unknown
 // entries alone are tolerated (Filter drops them), but a list where every

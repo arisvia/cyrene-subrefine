@@ -103,3 +103,12 @@ func TestFlagModes(t *testing.T) {
 		t.Errorf("Flag mutated input: %q", src[0].Tag)
 	}
 }
+
+func TestFlagLongOrderIsDeterministic(t *testing.T) {
+	for i := 1; i < len(flagLong); i++ {
+		prev, cur := flagLong[i-1], flagLong[i]
+		if len(cur.key) > len(prev.key) || (len(cur.key) == len(prev.key) && cur.key < prev.key) {
+			t.Fatalf("flagLong not deterministically sorted at %d: %q before %q", i, prev.key, cur.key)
+		}
+	}
+}

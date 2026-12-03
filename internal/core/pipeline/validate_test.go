@@ -40,6 +40,9 @@ func TestValidateStepsRejectsSilentNoOps(t *testing.T) {
 		{name: "no known protocol", steps: []storage.PipelineStep{{Type: "filter", Types: []string{"nope"}}}, wantMsg: "no recognizable protocol"},
 		{name: "bad sort key", steps: []storage.PipelineStep{{Type: "sort", By: "latency"}}, wantMsg: "unknown sort key"},
 		{name: "bad sort order", steps: []storage.PipelineStep{{Type: "sort", By: "tag", Order: "random"}}, wantMsg: "unknown sort order"},
+		{name: "empty rename pattern", steps: []storage.PipelineStep{{Type: "rename", Repl: "X"}}, wantMsg: "pattern is required"},
+		{name: "unknown fingerprint", steps: []storage.PipelineStep{{Type: "decorate", Fingerprint: "netscape"}}, wantMsg: "unknown uTLS fingerprint"},
+		{name: "malformed detour", steps: []storage.PipelineStep{{Type: "decorate", Detour: "bad tag!"}}, wantMsg: "valid outbound tag"},
 	}
 
 	for _, tc := range cases {

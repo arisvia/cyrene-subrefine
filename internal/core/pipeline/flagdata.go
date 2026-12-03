@@ -124,9 +124,11 @@ func init() {
 		}
 		flagLong = append(flagLong, flagEntry{key: norm, code: code})
 	}
-	// Longest key first so "unitedstates" wins over a shorter overlapping key.
+	// Longest key first, breaking equal-length ties lexicographically so Go's
+	// randomized map iteration never changes multi-region tag results across runs.
 	for i := 1; i < len(flagLong); i++ {
-		for j := i; j > 0 && len(flagLong[j].key) > len(flagLong[j-1].key); j-- {
+		for j := i; j > 0 && (len(flagLong[j].key) > len(flagLong[j-1].key) ||
+			(len(flagLong[j].key) == len(flagLong[j-1].key) && flagLong[j].key < flagLong[j-1].key)); j-- {
 			flagLong[j], flagLong[j-1] = flagLong[j-1], flagLong[j]
 		}
 	}

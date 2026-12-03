@@ -40,6 +40,16 @@ func equal(a, b []string) bool {
 	return true
 }
 
+// An empty pattern must be a no-op, not a rune-boundary rewrite that shreds
+// every tag (regexp.Compile("") matches everywhere).
+func TestRegexRenameEmptyPatternIsNoOp(t *testing.T) {
+	in := nodes([2]string{"HK-01", model.ProtoShadowsocks}, [2]string{"JP-02", model.ProtoVLESS})
+	out := pipeline.RegexRename(in, "", "X")
+	if !equal(tags(out), []string{"HK-01", "JP-02"}) {
+		t.Fatalf("empty pattern mangled tags: %v", tags(out))
+	}
+}
+
 func TestFilterByProtocol(t *testing.T) {
 	in := nodes([2]string{"A", model.ProtoShadowsocks}, [2]string{"B", model.ProtoVLESS}, [2]string{"C", model.ProtoTrojan})
 

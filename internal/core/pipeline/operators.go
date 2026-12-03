@@ -8,8 +8,13 @@ import (
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
-// RegexRename applies regex pattern replacement to node tags.
+// RegexRename applies regex pattern replacement to node tags. An empty
+// pattern is a no-op: regexp.Compile("") would match at every rune boundary
+// and shred every tag, so it must never reach ReplaceAllString.
 func RegexRename(nodes []*model.ProxyNode, pattern, repl string) []*model.ProxyNode {
+	if pattern == "" {
+		return nodes
+	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nodes
