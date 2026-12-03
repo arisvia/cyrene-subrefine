@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/arisvia/cyrene-subrefine/internal/config"
@@ -512,5 +513,70 @@ func TestMutationsRejectCrossSiteAndNonJSON(t *testing.T) {
 	f.handler.ServeHTTP(rec, req)
 	if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnsupportedMediaType {
 		t.Fatalf("same-origin JSON rejected: %d", rec.Code)
+	}
+}
+
+// Concurrent wrong-password attempts from a fresh IP must never slip past the
+// 20-attempt cap via a check-then-act race before recordFailure lands.
+func TestUnlockedBurstCannotExceedAuthBudget(t *testing.T) {
+	h, _ := newAuthAPI(t)
+
+	const total = 30
+	codes := make(chan int, total)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range total {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			rec := postJSON(h, "/api/auth/login", `{"password":"wrong"}`, nil)
+			codes <- rec.Code
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(codes)
+
+	var unauthorized, throttled int
+	for c := range codes {
+		switch c {
+		case http.StatusUnauthorized:
+			unauthorized++
+		case http.StatusTooManyRequests:
+			throttled++
+		default:
+			t.Fatalf("unexpected status %d during login burst", c)
+		}
+	}
+	if unauthorized != 20 || throttled != 10 {
+		t.Fatalf("got 401=%d 429=%d, want exactly 20 and 10", unauthorized, throttled)
+	}
+}
+
+// Header-appending proxies emit a second X-Forwarded-For header line instead of
+// joining into the client's first header; clientKey must read the rightmost
+// header line too.
+func TestClientKeyTakesRightmostAcrossMultipleForwardedHeaders(t *testing.T) {
+	creds := newAdminCreds(testAdminHash)
+	cfg := &config.Config{Host: "127.0.0.1", Port: 3000, TrustProxy: true}
+	h := testServer(t, cfg, &mockSubManager{}, nil, nil, creds)
+
+	for range 20 {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Add("X-Forwarded-For", "198.51.100.1")
+		req.Header.Add("X-Forwarded-For", "203.0.113.55")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"password":"`+testAdminPassword+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Add("X-Forwarded-For", "192.0.2.88")
+	req.Header.Add("X-Forwarded-For", "203.0.113.55")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("multi-header XFF bypass got %d, want 429", rec.Code)
 	}
 }

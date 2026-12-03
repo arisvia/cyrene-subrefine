@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -201,10 +202,14 @@ const (
 // deadlines still apply) instead of multiplying memory.
 var argon2Gate = make(chan struct{}, 1)
 
-func argon2IDKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
-	argon2Gate <- struct{}{}
-	defer func() { <-argon2Gate }()
-	return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+func argon2IDKey(ctx context.Context, password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) ([]byte, bool) {
+	select {
+	case argon2Gate <- struct{}{}:
+		defer func() { <-argon2Gate }()
+	case <-ctx.Done():
+		return nil, false
+	}
+	return argon2.IDKey(password, salt, time, memory, threads, keyLen), true
 }
 
 // GenerateRandomPassword creates the initial admin password for a fresh
@@ -224,7 +229,7 @@ func HashPassword(password string) string {
 	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
 		panic(fmt.Errorf("generate password salt: %w", err))
 	}
-	hash := argon2IDKey([]byte(password), salt, argonIterations, argonMemory, argonParallelism, argonKeyLen)
+	hash, _ := argon2IDKey(context.Background(), []byte(password), salt, argonIterations, argonMemory, argonParallelism, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonIterations, argonParallelism,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -235,13 +240,19 @@ func HashPassword(password string) string {
 // argon2id form is accepted: the old static admin token was removed outright,
 // so any other stored shape is a hand-edit and must fail closed.
 func VerifyPassword(password, storedHash string) bool {
+	return VerifyPasswordContext(context.Background(), password, storedHash)
+}
+
+// VerifyPasswordContext checks a password against a stored argon2id hash,
+// aborting if ctx is canceled while waiting for the KDF slot.
+func VerifyPasswordContext(ctx context.Context, password, storedHash string) bool {
 	if !strings.HasPrefix(storedHash, "$argon2id$") {
 		return false
 	}
-	return verifyArgon2id(password, storedHash)
+	return verifyArgon2id(ctx, password, storedHash)
 }
 
-func verifyArgon2id(password, storedHash string) bool {
+func verifyArgon2id(ctx context.Context, password, storedHash string) bool {
 	parts := strings.Split(storedHash, "$")
 	if len(parts) < 6 {
 		return false
@@ -269,6 +280,9 @@ func verifyArgon2id(password, storedHash string) bool {
 	if err != nil || len(salt) < 16 || len(salt) > 64 || len(expectedHash) < 16 || len(expectedHash) > 64 {
 		return false
 	}
-	calculatedHash := argon2IDKey([]byte(password), salt, iterations, memory, parallelism, uint32(len(expectedHash)))
+	calculatedHash, ok := argon2IDKey(ctx, []byte(password), salt, iterations, memory, parallelism, uint32(len(expectedHash)))
+	if !ok {
+		return false
+	}
 	return subtle.ConstantTimeCompare(expectedHash, calculatedHash) == 1
 }

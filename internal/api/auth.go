@@ -54,7 +54,16 @@ func sessionToken(r *http.Request) string {
 // believed when the operator declared the fronting proxy trustworthy, so a
 // random client cannot flip cookie security state on a plain-HTTP deployment.
 func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
-	secure := r.TLS != nil || (s.cfg != nil && s.cfg.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https")
+	secure := r.TLS != nil
+	if !secure && s.cfg != nil && s.cfg.TrustProxy {
+		if protos := r.Header.Values("X-Forwarded-Proto"); len(protos) > 0 {
+			last := strings.TrimSpace(protos[len(protos)-1])
+			if idx := strings.LastIndex(last, ","); idx >= 0 {
+				last = strings.TrimSpace(last[idx+1:])
+			}
+			secure = strings.EqualFold(last, "https")
+		}
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
@@ -130,13 +139,16 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	// Count the attempt BEFORE the memory-hard verify: parallel posts must
-	// not all slip past a budget that only records completed failures. A
-	// successful login clears the bucket, so honest mistypes still recover.
-	s.limiter.recordFailure(key)
+	// Atomically reserve an attempt slot BEFORE argon2id verify: parallel posts
+	// must not slip past the cap, and a canceled request leaves the gate fast.
+	if wait := s.limiter.consumeAttempt(key); wait > 0 {
+		w.Header().Set("Retry-After", retryAfterHeader(wait))
+		writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
+		return
+	}
 	// A wrong password and an empty password answer identically, so probing
 	// cannot distinguish the two.
-	if hash == "" || !auth.VerifyPassword(req.Password, hash) {
+	if hash == "" || !auth.VerifyPasswordContext(r.Context(), req.Password, hash) {
 		writeJSONError(w, http.StatusUnauthorized, "invalid password")
 		return
 	}
@@ -200,8 +212,12 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 	// consumes the same failure budget as login, or a held session would be
 	// an unthrottled online cracking channel.
 	key := s.limiter.clientKey(r)
-	s.limiter.recordFailure(key)
-	if hash == "" || !auth.VerifyPassword(req.CurrentPassword, hash) {
+	if wait := s.limiter.consumeAttempt(key); wait > 0 {
+		w.Header().Set("Retry-After", retryAfterHeader(wait))
+		writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
+		return
+	}
+	if hash == "" || !auth.VerifyPasswordContext(r.Context(), req.CurrentPassword, hash) {
 		// 403, not 401: the session itself is valid, only the credential
 		// re-check failed. A 401 would make the console tear down a working
 		// session on a mere typo in Settings.
