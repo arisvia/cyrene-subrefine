@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEffect, createRoot } from 'solid-js'
 import { resetSubscriptionsStoreForTesting, useSubscriptionsStore } from '@/stores/subscriptions'
+import { resetKeysStoreForTesting, useKeysStore } from '@/stores/keys'
 import type { ProxyNode, Subscription } from '@/types/domain'
 
 function sub(over: Partial<Subscription> = {}): Subscription {
@@ -22,6 +23,7 @@ describe('subscriptions store', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     resetSubscriptionsStoreForTesting()
+    resetKeysStoreForTesting()
   })
 
   it('relies on the session cookie without an Authorization header', async () => {
@@ -182,5 +184,53 @@ describe('subscriptions store', () => {
     await store.runPreview('hk', true)
 
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/admin/subscriptions/hk/nodes?refresh=1')
+  })
+
+  it('does not coalesce a forced refresh onto an in-flight non-forced preview', async () => {
+    const store = useSubscriptionsStore()
+    const slow = Promise.withResolvers<unknown>()
+    const fetchMock = vi.fn()
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(json({ id: 'hk', count: 1, nodes: nodes('fresh') }))
+    global.fetch = fetchMock
+
+    const first = store.runPreview('hk', false)
+    const forced = store.runPreview('hk', true)
+    await forced
+    slow.resolve(json({ id: 'hk', count: 1, nodes: nodes('stale') }))
+    await first
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(String(fetchMock.mock.calls[1][0])).toBe('/api/admin/subscriptions/hk/nodes?refresh=1')
+    expect(store.preview('hk').nodes.map(n => n.tag)).toEqual(['fresh'])
+  })
+
+  it('reloads subscriptions when a key token is rotated or cascade-deleted', async () => {
+    const subs = useSubscriptionsStore()
+    const keys = useKeysStore()
+    const fetchMock = vi.fn().mockImplementation((path: string, init?: RequestInit) => {
+      const target = String(path)
+      if (target === '/api/admin/keys' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(json([{ id: 'k1', name: 'Main', token: 'old', created_at: 1, updated_at: 1, in_use: ['hk'] }]))
+      }
+      if (target === '/api/admin/keys/k1' && init?.method === 'PUT') {
+        return Promise.resolve(json({ id: 'k1', name: 'Main', token: 'rotated', created_at: 1, updated_at: 2, in_use: ['hk'] }))
+      }
+      if (target.startsWith('/api/admin/keys/k1?cascade=1') && init?.method === 'DELETE') {
+        return Promise.resolve(json({ status: 'ok' }))
+      }
+      return Promise.resolve(json([sub({ token: 'rotated' })]))
+    })
+    global.fetch = fetchMock
+
+    await subs.load()
+    await keys.load()
+    await keys.update('k1', { token: '' })
+    await Promise.resolve()
+
+    expect(subs.byId('hk')?.token).toBe('rotated')
+    await keys.remove('k1', true)
+    const keyReloads = fetchMock.mock.calls.filter(c => c[0] === '/api/admin/keys' && (!c[1]?.method || c[1].method === 'GET'))
+    expect(keyReloads).toHaveLength(2)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@solidjs/testing-library'
+import { fireEvent, render, screen } from '@solidjs/testing-library'
 import { setLocale } from '@/i18n'
 import { PipelineEditor } from '../PipelineEditor'
 import type { PipelineStep } from '@/types/domain'
@@ -53,5 +53,15 @@ describe('PipelineEditor', () => {
     fireEvent.click(getAllByLabelText('移除')[0])
 
     expect(onChange).toHaveBeenCalledWith([{ type: 'rename', pattern: '^HK', repl: '[$1] ' }])
+  })
+
+  it('drops previous operator fields when switching step type', () => {
+    const steps: PipelineStep[] = [{ type: 'filter', include: 'HK', types: ['vless'] }]
+    const { onChange, getByLabelText } = editor(steps)
+
+    fireEvent.click(getByLabelText('管线算子'))
+    fireEvent.click(screen.getByText('排序'))
+
+    expect(onChange).toHaveBeenCalledWith([{ type: 'sort', by: 'tag', order: 'asc' }])
   })
 })

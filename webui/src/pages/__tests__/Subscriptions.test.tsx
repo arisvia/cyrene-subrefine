@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
-import { MemoryRouter, Route } from '@solidjs/router'
+import { MemoryRouter, Route, createMemoryHistory } from '@solidjs/router'
 import { setLocale } from '@/i18n'
 import { resetSubscriptionsStoreForTesting } from '@/stores/subscriptions'
 import { resetAuthStoreForTesting } from '@/stores/auth'
@@ -94,5 +94,25 @@ describe('Subscriptions page', () => {
     expect(screen.getByText('key: 12345678…cdef')).toBeTruthy()
     const nodeCalls = fetchMock.mock.calls.filter(c => String(c[0]).includes('/nodes'))
     expect(nodeCalls).toHaveLength(0)
+  })
+
+  it('opens the editor for ?edit=<id> once async subscription load settles', async () => {
+    const gate = Promise.withResolvers<unknown>()
+    global.fetch = vi.fn().mockImplementation((path: string) => {
+      if (String(path).includes('/nodes')) return Promise.resolve(json({ id: 'hk', count: 0, nodes: [] }))
+      if (String(path) === '/api/admin/keys') return Promise.resolve(json([]))
+      return gate.promise
+    })
+
+    const history = createMemoryHistory()
+    history.set({ value: '/subscriptions?edit=hk' })
+    render(() => (
+      <MemoryRouter history={history}>
+        <Route path="/subscriptions" component={Subscriptions} />
+      </MemoryRouter>
+    ))
+
+    gate.resolve(json([hk]))
+    await waitFor(() => expect(screen.getByText('编辑订阅：hk')).toBeTruthy())
   })
 })

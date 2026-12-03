@@ -1,5 +1,6 @@
 import { createRoot, createSignal } from 'solid-js'
 import { api, apiDelete, apiPost } from '@/lib/api'
+import { useSubscriptionsStore } from './subscriptions'
 import type { AdminKey } from '@/types/domain'
 
 export interface KeysStore {
@@ -19,13 +20,18 @@ function createKeysStore(): KeysStore {
   const [keys, setKeys] = createSignal<AdminKey[]>([])
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal('')
+  let storeEpoch = 0
 
   async function load() {
+    const epoch = storeEpoch
     setLoading(true)
     setError('')
     try {
-      setKeys(await api<AdminKey[]>('/api/admin/keys'))
+      const list = await api<AdminKey[]>('/api/admin/keys')
+      if (epoch !== storeEpoch) return
+      setKeys(list)
     } catch (err) {
+      if (epoch !== storeEpoch) return
       setError(err instanceof Error ? err.message : 'keys load failed')
     } finally {
       setLoading(false)
@@ -46,6 +52,10 @@ function createKeysStore(): KeysStore {
     try {
       const next = await api<AdminKey>(`/api/admin/keys/${id}`, { method: 'PUT', body: patch })
       setKeys(prev => prev.map(k => (k.id === id ? next : k)))
+      // Token rotation updates mirrored primary tokens on attaching subscriptions.
+      if (patch.token !== undefined) {
+        useSubscriptionsStore().invalidate()
+      }
       return next
     } catch {
       return null
@@ -56,6 +66,11 @@ function createKeysStore(): KeysStore {
     try {
       await apiDelete(`/api/admin/keys/${id}${cascade ? '?cascade=1' : ''}`)
       setKeys(prev => prev.filter(k => k.id !== id))
+      if (cascade) {
+        // Server detaches the key and may auto-issue a fresh Default key.
+        useSubscriptionsStore().invalidate()
+        await load()
+      }
       return true
     } catch {
       return false
@@ -63,6 +78,7 @@ function createKeysStore(): KeysStore {
   }
 
   function clear() {
+    storeEpoch++
     setKeys([])
     setError('')
   }

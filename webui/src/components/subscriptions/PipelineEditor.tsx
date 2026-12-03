@@ -40,6 +40,10 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
     emit(props.steps.map((s, i) => (i === index ? { ...s, ...part } : s)))
   }
 
+  const replace = (index: number, next: PipelineStep) => {
+    emit(props.steps.map((s, i) => (i === index ? next : s)))
+  }
+
   const move = (from: number, to: number) => {
     if (to < 0 || to >= props.steps.length) return
     const next = [...props.steps]
@@ -78,7 +82,7 @@ export const PipelineEditor: Component<PipelineEditorProps> = props => {
                       ariaLabel={t('pipeline.title')}
                       value={step.type}
                       options={typeOptions}
-                      onChange={v => patch(index(), blankStep(v as PipelineType))}
+                      onChange={v => replace(index(), blankStep(v as PipelineType))}
                     />
                   </div>
 

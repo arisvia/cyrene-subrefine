@@ -25,6 +25,7 @@ export interface SubscriptionsStore {
   byId: (id: string) => Subscription | undefined
   preview: (id: string) => PreviewState
   load: (force?: boolean) => Promise<void>
+  invalidate: () => void
   save: (sub: Subscription) => Promise<boolean>
   remove: (id: string) => Promise<boolean>
   runPreview: (id: string, force?: boolean) => Promise<void>
@@ -39,7 +40,9 @@ function createSubscriptionsStore(): SubscriptionsStore {
   const [error, setError] = createSignal('')
   const [previews, setPreviews] = createSignal<Record<string, PreviewState>>({})
 
-  const inFlight = new Map<string, Promise<void>>()
+  const inFlight = new Map<string, { promise: Promise<void>; forced: boolean; gen: number }>()
+  const previewGen = new Map<string, number>()
+  let storeEpoch = 0
   let loaded = false
 
   // The overview fans previews out across every subscription at once; cap the
@@ -79,24 +82,36 @@ function createSubscriptionsStore(): SubscriptionsStore {
 
   async function load(force = false) {
     if (loaded && !force) return
+    const epoch = storeEpoch
     setLoading(true)
     setError('')
     try {
       const list = await api<Subscription[]>('/api/admin/subscriptions')
+      if (epoch !== storeEpoch) return
       setSubs(Array.isArray(list) ? list : [])
       loaded = true
     } catch (err) {
+      if (epoch !== storeEpoch) return
       setError(err instanceof Error ? err.message : 'load failed')
     } finally {
       setLoading(false)
     }
   }
 
+  function invalidate() {
+    loaded = false
+    if (untrack(subs).length > 0) {
+      void load(true)
+    }
+  }
+
   async function save(sub: Subscription): Promise<boolean> {
     try {
       await apiPost('/api/admin/subscriptions', sub)
-      // Any definition change invalidates the node cache server-side; drop our
-      // copies so the next preview refetches instead of showing stale nodes.
+      // Any definition change invalidates the node cache server-side; bump the
+      // epoch so in-flight pre-edit previews cannot repopulate stale nodes.
+      storeEpoch++
+      inFlight.clear()
       setPreviews({})
       await load(true)
       return true
@@ -108,6 +123,8 @@ function createSubscriptionsStore(): SubscriptionsStore {
   async function remove(id: string): Promise<boolean> {
     try {
       await apiDelete(`/api/admin/subscriptions/${encodeURIComponent(id)}`)
+      previewGen.set(id, (previewGen.get(id) ?? 0) + 1)
+      inFlight.delete(id)
       const next = { ...previews() }
       delete next[id]
       setPreviews(next)
@@ -124,45 +141,55 @@ function createSubscriptionsStore(): SubscriptionsStore {
     // that just read it, recursing until the stack dies.
     const existing = untrack(() => preview(id))
     if (!force && !existing.error && existing.nodes.length) return
-    // A second request for the same id while one is pending must not refetch.
+    // Coalesce duplicate non-forced or duplicate forced calls, but never let a
+    // force-refresh ride an older non-forced in-flight request.
     const pending = inFlight.get(id)
-    if (pending) return pending
+    if (pending && (!force || pending.forced)) return pending.promise
 
+    const epoch = storeEpoch
+    const gen = (previewGen.get(id) ?? 0) + 1
+    previewGen.set(id, gen)
     setPreviews(p => ({ ...p, [id]: { ...(p[id] ?? EMPTY_PREVIEW), loading: true, error: '' } }))
-    const task = (async () => {
+    const promise = (async () => {
       await acquireSlot()
       try {
         const res = await api<NodePreview>(
           `/api/admin/subscriptions/${encodeURIComponent(id)}/nodes${force ? '?refresh=1' : ''}`,
           { silent: true },
         )
+        if (epoch !== storeEpoch || previewGen.get(id) !== gen) return
         setPreviews(p => ({ ...p, [id]: {
           loading: false, error: '',
           nodes: res.nodes ?? [], uris: res.uris ?? [], ids: res.ids ?? [],
           info: res.userinfo ?? null, sources: res.sources ?? [],
         } }))
       } catch (err) {
+        if (epoch !== storeEpoch || previewGen.get(id) !== gen) return
         const msg = err instanceof Error ? err.message : 'preview failed'
         setPreviews(p => ({ ...p, [id]: { loading: false, error: msg, nodes: [], uris: [], ids: [], info: null, sources: [] } }))
       } finally {
         releaseSlot()
-        inFlight.delete(id)
+        if (inFlight.get(id)?.gen === gen) {
+          inFlight.delete(id)
+        }
       }
     })()
-    inFlight.set(id, task)
-    return task
+    inFlight.set(id, { promise, forced: force, gen })
+    return promise
   }
 
   // Logout must not leave delivery tokens and node credentials resident in
   // memory, and the loaded latch must reset so the next login refetches.
   function clear() {
+    storeEpoch++
+    inFlight.clear()
     setSubs([])
     setPreviews({})
     setError('')
     loaded = false
   }
 
-  return { subs, loading, error, byId, preview, load, save, remove, runPreview, totals, clear }
+  return { subs, loading, error, byId, preview, load, invalidate, save, remove, runPreview, totals, clear }
 }
 
 let store: SubscriptionsStore | undefined

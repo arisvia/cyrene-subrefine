@@ -38,7 +38,13 @@ const Subscriptions: Component = () => {
   onMount(() => {
     void store.load()
     if (params.new !== undefined) openCreate()
-    else if (params.edit) openEdit(params.edit)
+  })
+
+  // Open ?edit=<id> once subscriptions finish loading (e.g. deep-link from Home).
+  createEffect(() => {
+    const editId = params.edit
+    if (!editId || editorOpen()) return
+    if (store.byId(editId)) openEdit(editId)
   })
 
   // Account status (expiry/traffic) rides the node preview; fan it out once

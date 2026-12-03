@@ -187,4 +187,4 @@ export const PROTOCOL_TONES: Record<Protocol, BadgeTone> = {
 }
 
 /** uTLS fingerprints offered by the decorate operator (sing-box / mihomo set). */
-export const FINGERPRINTS = ['chrome', 'firefox', 'safari', 'edge', 'ios', 'android']
+export const FINGERPRINTS = ['chrome', 'firefox', 'safari', 'edge', 'ios', 'android', 'random']
