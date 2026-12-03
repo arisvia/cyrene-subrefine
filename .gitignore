@@ -33,6 +33,7 @@ data/
 
 # Local test & verification harnesses
 localtest/
+.cache/
 
 # IDE & OS
 .DS_Store

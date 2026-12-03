@@ -23,7 +23,7 @@ type Config struct {
 	// when a proxy you control rewrites that header, otherwise any client can
 	// pick its own throttle bucket by sending a header.
 	TrustProxy bool `json:"trust_proxy" yaml:"trust_proxy"`
-	// TemplatesDir holds singbox.<mode>.json / clash.<mode>.yaml full-config
+	// TemplatesDir holds singbox.json / clash.yaml (or .yml) full-config
 	// templates; empty disables full-config delivery entirely.
 	TemplatesDir string `json:"templates_dir" yaml:"templates_dir"`
 }
