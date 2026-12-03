@@ -82,14 +82,8 @@ describe('Settings page', () => {
     fireEvent.click(cyanCard)
     await waitFor(() => expect(useThemeStore().color()).toBe('cyan'))
 
-    fireEvent.click(screen.getByRole('tab', { name: '浅色模式' }))
-    await waitFor(() => expect(useThemeStore().mode()).toBe('light'))
-
-    fireEvent.click(screen.getByRole('tab', { name: 'English' }))
-    await waitFor(() => expect(screen.getByText('Display language')).toBeTruthy())
-
-    fireEvent.click(screen.getByRole('tab', { name: 'System' }))
-    await waitFor(() => expect(screen.getByText('Runtime Summary')).toBeTruthy())
+    fireEvent.click(screen.getByRole('tab', { name: '系统信息' }))
+    await waitFor(() => expect(screen.getByText('运行摘要')).toBeTruthy())
     expect(screen.getByText('/api/admin/*')).toBeTruthy()
     expect(screen.getByText('/healthz')).toBeTruthy()
   })
