@@ -62,7 +62,7 @@ describe('i18n dictionaries', () => {
 
   it('the dead-key scanner itself resolves data-table keys', () => {
     const { referenced } = scanSource()
-    expect(referenced.has('settings.appearance.themeColorIndigo')).toBe(true)
+    expect(referenced.has('settings.hosts.security')).toBe(true)
     expect(referenced.has('pipeline.type.deduplicate')).toBe(true)
     expect(zhKeys.length).toBeGreaterThan(120)
   })

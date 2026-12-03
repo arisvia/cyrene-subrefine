@@ -32,6 +32,16 @@ describe('App shell', () => {
     expect(screen.getAllByText('订阅编排').length).toBeGreaterThan(0)
     expect(screen.getAllByText('密钥').length).toBeGreaterThan(0)
     expect(screen.getAllByText('系统').length).toBeGreaterThan(0)
+    // Settings appears only in the System nav group, not duplicated in the sidebar footer.
+    const settingsLinks = [...document.querySelectorAll('a[href*="/settings"]')]
+    expect(settingsLinks).toHaveLength(1)
+    expect(settingsLinks[0].closest('nav[aria-label="Primary navigation"]')).toBeTruthy()
+    // Sidebar brand stays single-line without the tagline under the app name.
+    const aside = document.querySelector('aside')
+    expect(aside?.textContent).not.toContain('订阅精炼与分发')
+    // Sidebar footer keeps theme & language toggles.
+    expect(screen.getAllByLabelText('切换主题').length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText('切换语言').length).toBeGreaterThan(0)
     // Authenticated top bar shows the enabled-subs badge and sign-out control.
     await waitFor(() => expect(screen.getAllByLabelText('退出登录').length).toBeGreaterThan(0))
     expect(screen.queryByText('输入管理员密码以解锁后台')).toBeNull()

@@ -1,21 +1,63 @@
-import { type Component, For, createSignal, Show } from 'solid-js'
-import { useI18n, setLocale, type Locale, type I18nKey } from '@/i18n'
+import { type Component, type JSX, For, createSignal, Show } from 'solid-js'
+import { useI18n, type I18nKey } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
-import { useThemeStore, THEME_COLOR_OPTIONS, type ThemeColorId } from '@/stores/theme'
-import { Alert, Button, Card, FormField, Input, PageHeader, Segmented, IconGlobe, IconMoon, IconSun, toast } from 'cyrene-ui'
+import {
+  Alert, Badge, Button, Card, FormField, Input, PageHeader, Segmented, StatusDot, TabTransition,
+  IconInfo, IconKey, IconLink, IconLock, IconServer, toast,
+} from 'cyrene-ui'
+import { AppearancePanel } from '@/components/settings/AppearancePanel'
 import { formatVersion } from '@/lib/format'
 
-const THEME_COLOR_I18N: Record<ThemeColorId, { name: I18nKey; desc: I18nKey }> = {
-  indigo: { name: 'settings.appearance.themeColorIndigo', desc: 'settings.appearance.themeColorIndigoDesc' },
-  cyan: { name: 'settings.appearance.themeColorCyan', desc: 'settings.appearance.themeColorCyanDesc' },
-  mint: { name: 'settings.appearance.themeColorMint', desc: 'settings.appearance.themeColorMintDesc' },
-  violet: { name: 'settings.appearance.themeColorViolet', desc: 'settings.appearance.themeColorVioletDesc' },
+type SettingsTab = 'security' | 'appearance' | 'system'
+
+const TAB_ORDER: SettingsTab[] = ['security', 'appearance', 'system']
+
+const HOST_HINT_KEYS: Record<SettingsTab, I18nKey> = {
+  security: 'settings.hosts.security',
+  appearance: 'settings.hosts.appearance',
+  system: 'settings.hosts.system',
 }
 
+const SECURITY_GUARD_ROWS: ReadonlyArray<{
+  title: I18nKey
+  desc: I18nKey
+  badge: string
+  tone: 'blue' | 'purple'
+}> = [
+  { title: 'settings.securitySection.cookieTitle', desc: 'settings.securitySection.cookieDesc', badge: 'HttpOnly', tone: 'blue' },
+  { title: 'settings.securitySection.hashTitle', desc: 'settings.securitySection.hashDesc', badge: 'Argon2id', tone: 'purple' },
+]
+
+const ENDPOINT_ROWS: ReadonlyArray<{ label: I18nKey; path: string }> = [
+  { label: 'settings.endpointAdmin', path: '/api/admin/*' },
+  { label: 'settings.endpointSub', path: '/s/{id}?token=…' },
+  { label: 'settings.endpointHealth', path: '/healthz' },
+]
+
+interface CardSectionHeaderProps {
+  icon: JSX.Element
+  title: string
+  subtitle: string
+  badge: JSX.Element
+}
+
+const CardSectionHeader: Component<CardSectionHeaderProps> = props => (
+  <div class="flex items-center justify-between border-b border-subtle/50 pb-3">
+    <div class="flex items-center gap-2.5">
+      {props.icon}
+      <div>
+        <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
+        <p class="text-xs text-muted">{props.subtitle}</p>
+      </div>
+    </div>
+    {props.badge}
+  </div>
+)
+
 const Settings: Component = () => {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const auth = useAuthStore()
-  const theme = useThemeStore()
+  const [tab, setTab] = createSignal<SettingsTab>('security')
   const [currentPw, setCurrentPw] = createSignal('')
   const [newPw, setNewPw] = createSignal('')
   const [confirmPw, setConfirmPw] = createSignal('')
@@ -49,147 +91,216 @@ const Settings: Component = () => {
     }
   }
 
-  const localeOptions: { value: Locale; label: string }[] = [
-    { value: 'zh-CN', label: '简体中文' },
-    { value: 'en-US', label: 'English' },
-  ]
-
   return (
-    <div class="space-y-5 stagger">
-      <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
-
-      <div class="space-y-3">
-        <Card class="p-5 space-y-4">
-          <h2 class="text-sm font-semibold text-foreground">{t('settings.groupAppearance')}</h2>
-
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-xs text-muted">{t('settings.theme')}</span>
-            <Segmented
-              value={theme.mode()}
-              onChange={mode => theme.setMode(mode)}
-              options={[
-                { value: 'dark', label: t('settings.themeDark'), icon: <IconMoon size={13} /> },
-                { value: 'light', label: t('settings.themeLight'), icon: <IconSun size={13} /> },
-              ]}
-            />
+    <div class="max-w-3xl mx-auto space-y-6 stagger">
+      <PageHeader
+        title={t('settings.title')}
+        subtitle={t('settings.subtitle')}
+        actions={
+          <div class="flex items-center gap-2 text-xs text-muted">
+            <Show
+              when={auth.busy()}
+              fallback={
+                <span class="flex items-center gap-1.5 text-faint">
+                  <span class="w-1.5 h-1.5 rounded-full bg-success" />
+                  {t('settings.allSaved')}
+                </span>
+              }
+            >
+              <span class="w-2 h-2 rounded-full bg-accent animate-ping" />
+              {t('settings.saving')}
+            </Show>
           </div>
+        }
+      />
 
-          <div class="space-y-2">
-            <span class="text-xs text-muted">{t('settings.accentColor')}</span>
-            <div class="grid gap-2 sm:grid-cols-2">
-              <For each={THEME_COLOR_OPTIONS}>
-                {option => {
-                  const active = () => theme.color() === option.id
-                  return (
-                    <button
-                      type="button"
-                      aria-pressed={active()}
-                      onClick={() => theme.setColor(option.id)}
-                      class={`flex items-center gap-3 rounded-control border px-3 py-2.5 text-left transition-colors ${
-                        active()
-                          ? 'border-accent/50 bg-accent/10 text-foreground'
-                          : 'border-glass-border bg-surface-inset/50 text-muted hover:border-glass-border-hover hover:text-foreground'
-                      }`}
-                    >
-                      <span class={`h-7 w-7 shrink-0 rounded-lg bg-gradient-to-br ${option.gradient}`} />
-                      <span class="min-w-0">
-                        <span class="block text-xs font-medium truncate">{t(THEME_COLOR_I18N[option.id].name)}</span>
-                        <span class="block text-2xs text-faint truncate">{t(THEME_COLOR_I18N[option.id].desc)}</span>
-                      </span>
-                    </button>
-                  )
-                }}
-              </For>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="inline-flex items-center gap-2 text-xs text-muted">
-              <IconGlobe size={13} />
-              {t('settings.language')}
-            </span>
-            <Segmented value={locale()} onChange={setLocale} options={localeOptions} />
-          </div>
-        </Card>
-
-        <Card class="p-5 space-y-4">
-          <h2 class="text-sm font-semibold text-foreground">{t('settings.security')}</h2>
-          <p class="text-xs text-muted leading-relaxed">{t('settings.passwordHint')}</p>
-
-          <Show when={pwError()}>
-            <Alert variant="danger" class="text-left">{pwError()}</Alert>
-          </Show>
-
-          <form onSubmit={handleChangePassword} class="space-y-3">
-            <FormField label={t('settings.currentPassword')}>
-              <Input
-                type="password"
-                autoComplete="new-password"
-                passwordToggle
-                class="w-full"
-                ariaLabel={t('settings.currentPassword')}
-                placeholder={t('settings.currentPasswordPlaceholder')}
-                value={currentPw()}
-                onInput={setCurrentPw}
-                disabled={auth.busy()}
-              />
-            </FormField>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <FormField label={t('settings.newPassword')}>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  passwordToggle
-                  class="w-full"
-                  ariaLabel={t('settings.newPassword')}
-                  placeholder={t('settings.newPasswordPlaceholder')}
-                  value={newPw()}
-                  onInput={setNewPw}
-                  disabled={auth.busy()}
-                />
-              </FormField>
-              <FormField label={t('settings.confirmPassword')}>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  passwordToggle
-                  class="w-full"
-                  ariaLabel={t('settings.confirmPassword')}
-                  placeholder={t('settings.confirmPasswordPlaceholder')}
-                  value={confirmPw()}
-                  onInput={setConfirmPw}
-                  disabled={auth.busy()}
-                />
-              </FormField>
-            </div>
-            <div class="flex justify-end">
-              <Button
-                type="submit"
-                size="sm"
-                variant="primary"
-                loading={auth.busy()}
-                disabled={!currentPw() || !newPw() || !confirmPw()}
-              >
-                {t('settings.changePassword')}
-              </Button>
-            </div>
-          </form>
-        </Card>
-
-        <Card class="p-5 space-y-3">
-          <h2 class="text-sm font-semibold text-foreground">{t('settings.about')}</h2>
-          <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-            <dt class="text-faint">{t('common.version')}</dt>
-            <dd class="text-right font-mono text-foreground">{formatVersion(auth.info()?.version)}</dd>
-            <dt class="text-faint">{t('settings.endpointAdmin')}</dt>
-            <dd class="text-right font-mono text-foreground">/api/admin/*</dd>
-            <dt class="text-faint">{t('settings.endpointSub')}</dt>
-            <dd class="text-right font-mono text-foreground">/s/{'{id}?token=…'}</dd>
-            <dt class="text-faint">{t('settings.endpointHealth')}</dt>
-            <dd class="text-right font-mono text-foreground">/healthz</dd>
-          </dl>
-        </Card>
+      <div class="sticky top-18 z-sticky glass-panel rounded-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          value={tab()}
+          onChange={setTab}
+          options={[
+            { value: 'security', label: t('settings.tabs.security') },
+            { value: 'appearance', label: t('settings.tabs.appearance') },
+            { value: 'system', label: t('settings.tabs.system') },
+          ]}
+        />
+        <div class="text-2xs text-faint flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-accent" />
+          <span>{t(HOST_HINT_KEYS[tab()])}</span>
+        </div>
       </div>
+
+      <TabTransition
+        value={tab()}
+        order={TAB_ORDER}
+        views={{
+          security: () => (
+            <div class="space-y-6">
+              <Card class="p-5 space-y-4">
+                <CardSectionHeader
+                  icon={<IconLock size={18} class="text-accent" />}
+                  title={t('settings.securitySection.guardTitle')}
+                  subtitle={t('settings.securitySection.guardSubtitle')}
+                  badge={<Badge tone="green">{t('settings.securitySection.protectedBadge')}</Badge>}
+                />
+
+                <div class="space-y-3">
+                  <For each={SECURITY_GUARD_ROWS}>
+                    {row => (
+                      <div class="p-4 rounded-xl bg-surface-inset flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                          <div class="text-xs font-medium text-foreground">{t(row.title)}</div>
+                          <div class="text-2xs text-faint mt-0.5">{t(row.desc)}</div>
+                        </div>
+                        <Badge tone={row.tone} class="shrink-0">{row.badge}</Badge>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Card>
+
+              <Card class="p-5 space-y-4">
+                <CardSectionHeader
+                  icon={<IconKey size={18} class="text-accent" />}
+                  title={t('settings.securitySection.passwordTitle')}
+                  subtitle={t('settings.securitySection.passwordSubtitle')}
+                  badge={<Badge tone="green">{t('settings.securitySection.passwordSetBadge')}</Badge>}
+                />
+
+                <form onSubmit={handleChangePassword} class="p-4 rounded-xl bg-surface-inset space-y-3">
+                  <Show when={pwError()}>
+                    <Alert variant="danger" class="text-left">{pwError()}</Alert>
+                  </Show>
+
+                  <FormField label={t('settings.currentPassword')}>
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      passwordToggle
+                      class="w-full"
+                      ariaLabel={t('settings.currentPassword')}
+                      placeholder={t('settings.currentPasswordPlaceholder')}
+                      value={currentPw()}
+                      onInput={setCurrentPw}
+                      disabled={auth.busy()}
+                    />
+                  </FormField>
+
+                  <div class="grid gap-3 sm:grid-cols-2">
+                    <FormField label={t('settings.newPassword')}>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        passwordToggle
+                        class="w-full"
+                        ariaLabel={t('settings.newPassword')}
+                        placeholder={t('settings.newPasswordPlaceholder')}
+                        value={newPw()}
+                        onInput={setNewPw}
+                        disabled={auth.busy()}
+                      />
+                    </FormField>
+                    <FormField label={t('settings.confirmPassword')}>
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        passwordToggle
+                        class="w-full"
+                        ariaLabel={t('settings.confirmPassword')}
+                        placeholder={t('settings.confirmPasswordPlaceholder')}
+                        value={confirmPw()}
+                        onInput={setConfirmPw}
+                        disabled={auth.busy()}
+                      />
+                    </FormField>
+                  </div>
+
+                  <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <p class="text-2xs text-faint leading-relaxed">{t('settings.passwordHint')}</p>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="primary"
+                      loading={auth.busy()}
+                      disabled={!currentPw() || !newPw() || !confirmPw()}
+                    >
+                      {t('settings.changePassword')}
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            </div>
+          ),
+          appearance: () => <AppearancePanel />,
+          system: () => (
+            <div class="space-y-6">
+              <Card class="p-5 space-y-4">
+                <CardSectionHeader
+                  icon={<IconServer size={18} class="text-accent" />}
+                  title={t('settings.systemSection.serviceTitle')}
+                  subtitle={t('settings.systemSection.serviceSubtitle')}
+                  badge={<Badge tone="green">{formatVersion(auth.info()?.version)}</Badge>}
+                />
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="p-4 rounded-xl bg-surface-inset space-y-1">
+                    <div class="text-2xs text-faint">{t('common.version')}</div>
+                    <div class="text-xs font-mono font-medium text-foreground">{formatVersion(auth.info()?.version)}</div>
+                  </div>
+                  <div class="p-4 rounded-xl bg-surface-inset space-y-1">
+                    <div class="text-2xs text-faint">{t('overview.listenAddr')}</div>
+                    <div class="text-xs font-mono font-medium text-foreground">
+                      {auth.info() ? `${auth.info()!.host}:${auth.info()!.port}` : '—'}
+                    </div>
+                  </div>
+                </div>
+              </Card>
+
+              <Card class="p-5 space-y-4">
+                <CardSectionHeader
+                  icon={<IconLink size={18} class="text-accent" />}
+                  title={t('settings.endpoints')}
+                  subtitle={t('settings.systemSection.endpointsSubtitle')}
+                  badge={<Badge tone="blue">HTTP / JSON</Badge>}
+                />
+
+                <div class="space-y-2.5">
+                  <For each={ENDPOINT_ROWS}>
+                    {row => (
+                      <div class="p-3.5 rounded-xl bg-surface-inset flex items-center justify-between gap-4">
+                        <span class="text-xs text-muted">{t(row.label)}</span>
+                        <code class="text-xs font-mono text-foreground">{row.path}</code>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Card>
+            </div>
+          ),
+        }}
+      />
+
+      <Card class="p-4 text-xs text-faint">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <IconInfo size={14} class="text-accent shrink-0" />
+            <span>
+              Cyrene Subrefine{' '}
+              <code class="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-inset text-muted">
+                {formatVersion(auth.info()?.version)}
+              </code>
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <StatusDot status="active" tone="green" size="sm" />
+            <span>
+              <Show when={auth.info()} fallback={t('settings.systemSection.runningStatus')}>
+                {info => `${info().host}:${info().port}`}
+              </Show>
+            </span>
+          </div>
+        </div>
+      </Card>
     </div>
   )
 }

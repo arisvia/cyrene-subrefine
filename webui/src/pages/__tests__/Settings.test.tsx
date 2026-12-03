@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
+import { setLocale } from '@/i18n'
+import { resetAuthStoreForTesting, useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
+import Settings from '../Settings'
+
+setLocale('zh-CN')
+
+function json(payload: unknown, ok = true, status = 200) {
+  return { ok, status, text: () => Promise.resolve(JSON.stringify(payload)) }
+}
+
+describe('Settings page', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    document.documentElement.classList.remove('light')
+    delete document.documentElement.dataset.themeColor
+    resetAuthStoreForTesting()
+    useThemeStore().setMode('dark')
+    useThemeStore().setColor('indigo')
+    setLocale('zh-CN')
+    global.fetch = vi.fn().mockImplementation((path: string) => {
+      if (path === '/api/auth/status') return Promise.resolve(json({ authenticated: true }))
+      if (path === '/api/admin/info') {
+        return Promise.resolve(json({ status: 'ok', version: '2.0.0', host: '127.0.0.1', port: 3000 }))
+      }
+      if (path === '/api/auth/password') return Promise.resolve(json({ status: 'ok' }))
+      return Promise.resolve(json({}))
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('validates and submits password changes in the security tab', async () => {
+    await useAuthStore().probe()
+    render(() => <Settings />)
+
+    expect(screen.getByText('系统设置')).toBeTruthy()
+    expect(screen.getByText('访问控制与会话')).toBeTruthy()
+    expect(screen.getByText('管理密码')).toBeTruthy()
+    expect(screen.getByText('127.0.0.1:3000')).toBeTruthy()
+
+    const currentInput = screen.getByLabelText('当前密码') as HTMLInputElement
+    const newInput = screen.getByLabelText('新密码') as HTMLInputElement
+    const confirmInput = screen.getByLabelText('确认新密码') as HTMLInputElement
+
+    fireEvent.input(currentInput, { target: { value: 'oldpass123' } })
+    fireEvent.input(newInput, { target: { value: '123' } })
+    fireEvent.input(confirmInput, { target: { value: '123' } })
+    fireEvent.submit(currentInput.closest('form')!)
+    await waitFor(() => expect(screen.getByText('新密码至少 6 位')).toBeTruthy())
+
+    fireEvent.input(newInput, { target: { value: 'newpass123' } })
+    fireEvent.input(confirmInput, { target: { value: 'mismatch123' } })
+    fireEvent.submit(currentInput.closest('form')!)
+    await waitFor(() => expect(screen.getByText('两次输入的新密码不一致')).toBeTruthy())
+
+    fireEvent.input(confirmInput, { target: { value: 'newpass123' } })
+    fireEvent.submit(currentInput.closest('form')!)
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/auth/password',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ currentPassword: 'oldpass123', password: 'newpass123' }),
+        }),
+      )
+    })
+  })
+
+  it('switches tabs cleanly between security, appearance and system info', async () => {
+    await useAuthStore().probe()
+    render(() => <Settings />)
+
+    fireEvent.click(screen.getByRole('tab', { name: '界面与外观' }))
+    await waitFor(() => expect(screen.getByText('主题与品牌配色')).toBeTruthy())
+
+    const cyanCard = screen.getByRole('button', { name: /赛博青蓝/ })
+    fireEvent.click(cyanCard)
+    await waitFor(() => expect(useThemeStore().color()).toBe('cyan'))
+
+    fireEvent.click(screen.getByRole('tab', { name: '浅色模式' }))
+    await waitFor(() => expect(useThemeStore().mode()).toBe('light'))
+
+    fireEvent.click(screen.getByRole('tab', { name: 'English' }))
+    await waitFor(() => expect(screen.getByText('Display language')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('tab', { name: 'System' }))
+    await waitFor(() => expect(screen.getByText('Runtime Summary')).toBeTruthy())
+    expect(screen.getByText('/api/admin/*')).toBeTruthy()
+    expect(screen.getByText('/healthz')).toBeTruthy()
+  })
+})

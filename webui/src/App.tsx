@@ -90,14 +90,13 @@ const App: Component = () => {
         <SubrefineLogo class="w-8 h-8 shrink-0" />
         <div class="min-w-0">
           <div class="text-sm font-bold leading-tight truncate text-foreground">Cyrene Subrefine</div>
-          <div class="text-3xs leading-tight text-faint truncate">{t('nav.tagline')}</div>
         </div>
       </div>
     )
 
     const TopBar = () => (
       <>
-        <div class="mr-auto flex items-center gap-2 text-xs text-muted min-w-0">
+        <div class="mr-auto hidden md:flex items-center gap-2 text-xs text-muted min-w-0">
           <span class="truncate font-medium">{pageTitle()}</span>
           <span class="text-faint hidden lg:inline" aria-hidden="true">/</span>
           <span class="text-faint hidden lg:inline">{t('nav.tagline')}</span>
@@ -133,6 +132,7 @@ const App: Component = () => {
           ambient
           stickyTopBar
           collapseStorageKey="cyrene-subrefine-sidebar-collapsed"
+          scrollStorageKey="cyrene-subrefine-shell-scroll"
           brand={<Brand />}
           collapsedBrand={<SubrefineLogo class="w-8 h-8 shrink-0" />}
           nav={navItems()}
@@ -149,18 +149,8 @@ const App: Component = () => {
           )}
           sidebarFooter={
             <div class="w-full flex items-center justify-between gap-1">
-              <div class="flex items-center gap-1">
-                <ThemeToggle />
-                <LanguageToggle />
-              </div>
-              <A
-                href="/settings"
-                class="flex h-9 w-9 items-center justify-center rounded-control text-muted hover:text-foreground hover:bg-hover transition-colors"
-                title={t('nav.settings')}
-                aria-label={t('nav.settings')}
-              >
-                <IconSettings size={16} />
-              </A>
+              <ThemeToggle />
+              <LanguageToggle />
             </div>
           }
           topBar={<TopBar />}

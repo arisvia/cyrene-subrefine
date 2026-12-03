@@ -1,3 +1,9 @@
 @import 'cyrene-ui/fonts.css';
 @import 'cyrene-ui/theme.css';
 @source '../../node_modules/cyrene-ui/src';
+
+@layer base {
+  :root {
+    --sidebar-w: 248px;
+  }
+}
