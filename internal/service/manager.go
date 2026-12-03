@@ -64,10 +64,17 @@ type Manager struct {
 	cache   map[string]*cacheItem
 	cacheMu sync.RWMutex
 	ttl     time.Duration
-	// flights coalesces concurrent misses for the same subscription, so a
-	// hundred clients arriving as the TTL lapses trigger one upstream fetch.
-	flights  map[string]*fetchCall
+	// flights coalesces concurrent misses for the same (subscription, definition,
+	// invalidation epoch), so edits and ?refresh=1 never ride a stale flight.
+	flights  map[flightKey]*fetchCall
+	epochs   map[string]uint64
 	flightMu sync.Mutex
+}
+
+type flightKey struct {
+	id    string
+	fp    string
+	epoch uint64
 }
 
 // fetchCall is one in-flight build of a subscription's nodes.
@@ -85,7 +92,8 @@ func NewManager(store *storage.Store, f *fetcher.Fetcher, cacheTTL time.Duration
 		store:   store,
 		fetcher: f,
 		cache:   make(map[string]*cacheItem),
-		flights: make(map[string]*fetchCall),
+		flights: make(map[flightKey]*fetchCall),
+		epochs:  make(map[string]uint64),
 		ttl:     cacheTTL,
 	}
 }
@@ -157,7 +165,7 @@ func (m *Manager) nodes(sub *storage.Subscription) ([]*model.ProxyNode, error) {
 		return item.nodes, nil
 	}
 
-	call, leader := m.join(id)
+	call, key, leader := m.join(id, fp)
 	if !leader {
 		<-call.done
 		return call.nodes, call.err
@@ -170,42 +178,46 @@ func (m *Manager) nodes(sub *storage.Subscription) ([]*model.ProxyNode, error) {
 		if !settled {
 			call.err = fmt.Errorf("subscription %q build aborted", id)
 			close(call.done)
-			m.leave(id, call)
+			m.leave(key, call)
 		}
 	}()
-	nodes, err := m.build(sub, fp)
+	nodes, err := m.build(sub, fp, key.epoch)
 	call.nodes, call.err = nodes, err
 	close(call.done)
-	m.leave(id, call)
+	m.leave(key, call)
 	settled = true
 	return nodes, err
 }
 
-// join registers the caller as the builder for id, or attaches it to the
-// builder already running.
-func (m *Manager) join(id string) (*fetchCall, bool) {
+// join registers the caller as the builder for (id, fp, current epoch), or
+// attaches it to the matching builder already running.
+func (m *Manager) join(id, fp string) (*fetchCall, flightKey, bool) {
 	m.flightMu.Lock()
 	defer m.flightMu.Unlock()
-	if call, ok := m.flights[id]; ok {
-		return call, false
+	key := flightKey{id: id, fp: fp, epoch: m.epochs[id]}
+	if call, ok := m.flights[key]; ok {
+		return call, key, false
 	}
 	call := &fetchCall{done: make(chan struct{})}
-	m.flights[id] = call
-	return call, true
+	m.flights[key] = call
+	return call, key, true
 }
 
-func (m *Manager) leave(id string, call *fetchCall) {
+func (m *Manager) leave(key flightKey, call *fetchCall) {
 	m.flightMu.Lock()
 	defer m.flightMu.Unlock()
-	if m.flights[id] == call {
-		delete(m.flights, id)
+	if m.flights[key] == call {
+		delete(m.flights, key)
 	}
 }
 
-// Invalidate drops cached delivery results for one subscription, so a deleted
-// subscription's nodes - which carry credentials - are not retained until the
-// TTL lapses, and explicit refreshes force live upstream fetches.
+// Invalidate drops cached delivery results for one subscription and advances
+// its flight epoch, so in-flight pre-refresh fetches never coalesce onto or
+// overwrite subsequent refreshes.
 func (m *Manager) Invalidate(id string) {
+	m.flightMu.Lock()
+	m.epochs[id]++
+	m.flightMu.Unlock()
 	m.cacheMu.Lock()
 	delete(m.cache, id)
 	m.cacheMu.Unlock()
@@ -221,7 +233,7 @@ type sourceResult struct {
 // pipeline, and republishes the cache. If every source errors and a compatible
 // non-empty stale cache entry exists, it keeps the stale node set with a
 // short retry backoff so transient upstream outages do not wipe clients.
-func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNode, error) {
+func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*model.ProxyNode, error) {
 	results := make([]sourceResult, len(sub.Sources))
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
@@ -276,19 +288,33 @@ func (m *Manager) build(sub *storage.Subscription, fp string) ([]*model.ProxyNod
 	processed := m.applyPipeline(collected, sub.Pipeline)
 
 	now := time.Now()
+	// Keep expired entries long enough for stale-if-error fallback on other
+	// subscriptions; only prune entries far past TTL or deleted from storage.
+	staleGrace := max(m.ttl*12, time.Hour)
+	m.flightMu.Lock()
+	currentEpoch := m.epochs[sub.ID]
+	m.flightMu.Unlock()
+
 	m.cacheMu.Lock()
 	prev := m.cache[sub.ID]
 	for key, it := range m.cache {
-		if time.Since(it.fetchedAt) > m.ttl {
+		if time.Since(it.fetchedAt) > staleGrace {
 			delete(m.cache, key)
 		}
 	}
-	// A delete landing during this fetch must not be undone by the write:
-	// Invalidate()'s promise is that a removed subscription's nodes - with
-	// their credentials - are released promptly.
-	if _, err := m.store.Get(sub.ID); err != nil {
+	// A delete, edit, or Invalidate landing during this fetch must not let an
+	// obsolete build repopulate m.cache with pre-edit/pre-refresh nodes.
+	curSub, err := m.store.Get(sub.ID)
+	if err != nil {
 		delete(m.cache, sub.ID)
 		m.cacheMu.Unlock()
+		return processed, nil
+	}
+	if currentEpoch != epoch || fingerprint(curSub) != fp {
+		m.cacheMu.Unlock()
+		if allFailed {
+			return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
+		}
 		return processed, nil
 	}
 
@@ -341,18 +367,24 @@ func describeFailures(sources []string, results []sourceResult) string {
 
 func redactSource(src string) string {
 	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
-		if len(src) > 48 {
-			return src[:48] + "…"
+		// Never echo inline proxy URIs (which carry passwords/UUIDs) into logs
+		// or errors; show only the URI scheme when identifiable.
+		if scheme, _, ok := strings.Cut(src, "://"); ok && len(scheme) > 0 && len(scheme) <= 16 && !strings.ContainsAny(scheme, " \t\r\n") {
+			return scheme + "://…"
 		}
-		return src
+		return "<inline>"
 	}
 	u, err := url.Parse(src)
 	if err != nil {
-		return src
+		return "<invalid-url>"
+	}
+	if u.User != nil {
+		u.User = url.User("…")
 	}
 	if u.RawQuery != "" {
 		u.RawQuery = "…"
 	}
+	u.Fragment = ""
 	return u.String()
 }
 

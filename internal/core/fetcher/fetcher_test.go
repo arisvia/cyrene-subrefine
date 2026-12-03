@@ -69,3 +69,31 @@ func TestFetchUserAgentDefaultAndOverride(t *testing.T) {
 		t.Fatalf("custom User-Agent = %q, want clash.meta/1.19", gotUA)
 	}
 }
+
+func TestFetchMalformedURLDoesNotLeakQueryToken(t *testing.T) {
+	badURL := "https://airport.example/sub%ZZ?token=SECRET-PARSE-TOKEN"
+	_, _, err := fetcher.New(time.Second).FetchSubscription(context.Background(), badURL, "")
+	if err == nil {
+		t.Fatal("expected parse error")
+	}
+	if strings.Contains(err.Error(), "SECRET-PARSE-TOKEN") {
+		t.Fatalf("malformed URL error leaks upstream token: %v", err)
+	}
+}
+
+func TestFetchBlocksLinkLocalAndMetadataRedirects(t *testing.T) {
+	f := fetcher.New(time.Second)
+
+	if _, _, err := f.FetchSubscription(context.Background(), "http://169.254.169.254/latest/meta-data/", ""); err == nil || !strings.Contains(err.Error(), "link-local") {
+		t.Fatalf("direct link-local request must be blocked, got: %v", err)
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}))
+	defer upstream.Close()
+
+	if _, _, err := f.FetchSubscription(context.Background(), upstream.URL, ""); err == nil || !strings.Contains(err.Error(), "link-local") {
+		t.Fatalf("redirect to link-local metadata must be blocked, got: %v", err)
+	}
+}

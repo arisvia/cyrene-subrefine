@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,8 +30,72 @@ func New(timeout time.Duration) *Fetcher {
 	return &Fetcher{
 		client: &http.Client{
 			Timeout: timeout,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				return validateRedirectTarget(req, via[0])
+			},
 		},
 	}
+}
+
+func unwrapURLError(err error) error {
+	// *url.Error embeds the full request URL, whose query may carry an
+	// airport's account token; keep only the underlying cause.
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return ue.Err
+	}
+	return err
+}
+
+func isLinkLocalIP(ip net.IP) bool {
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
+func isRestrictedIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsMulticast() || isLinkLocalIP(ip)
+}
+
+func resolvesLocalOrPrivate(ctx context.Context, host string) (local bool, linkLocal bool, err error) {
+	if host == "" {
+		return false, false, errors.New("empty host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return isRestrictedIP(ip), isLinkLocalIP(ip), nil
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return false, false, err
+	}
+	for _, addr := range addrs {
+		if isLinkLocalIP(addr.IP) {
+			return true, true, nil
+		}
+		if isRestrictedIP(addr.IP) {
+			local = true
+		}
+	}
+	return local, false, nil
+}
+
+func validateRedirectTarget(req, initial *http.Request) error {
+	scheme := strings.ToLower(req.URL.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("redirect to unsupported scheme %q", req.URL.Scheme)
+	}
+	local, linkLocal, err := resolvesLocalOrPrivate(req.Context(), req.URL.Hostname())
+	if err != nil {
+		return fmt.Errorf("redirect target lookup failed: %w", err)
+	}
+	if linkLocal {
+		return errors.New("redirect to link-local address blocked")
+	}
+	initLocal, _, initErr := resolvesLocalOrPrivate(initial.Context(), initial.URL.Hostname())
+	if (initErr != nil || !initLocal) && local {
+		return errors.New("redirect from public source to private/loopback address blocked")
+	}
+	return nil
 }
 
 // FetchSubscription downloads and parses a subscription URL into ProxyNodes,
@@ -39,7 +104,10 @@ func New(timeout time.Duration) *Fetcher {
 func (f *Fetcher) FetchSubscription(ctx context.Context, subURL string, customUA string) ([]*model.ProxyNode, *model.SubscriptionInfo, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, subURL, nil)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create request failed: %w", err)
+		return nil, nil, fmt.Errorf("create request failed: %w", unwrapURLError(err))
+	}
+	if ip := net.ParseIP(req.URL.Hostname()); ip != nil && isLinkLocalIP(ip) {
+		return nil, nil, errors.New("link-local address is not allowed")
 	}
 
 	if customUA != "" {
@@ -50,12 +118,7 @@ func (f *Fetcher) FetchSubscription(ctx context.Context, subURL string, customUA
 
 	resp, err := f.client.Do(req)
 	if err != nil {
-		// *url.Error embeds the full request URL, whose query carries the
-		// airport's account token; the transport cause alone is enough.
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			err = ue.Err
-		}
-		return nil, nil, fmt.Errorf("fetch url failed: %w", err)
+		return nil, nil, fmt.Errorf("fetch url failed: %w", unwrapURLError(err))
 	}
 	defer resp.Body.Close()
 

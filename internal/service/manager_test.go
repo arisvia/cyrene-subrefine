@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -367,5 +368,136 @@ func TestUserAgentStaleIfErrorAndDecorateInsecure(t *testing.T) {
 	_, sources, err := mgr.UserInfo("ua-sub")
 	if err != nil || len(sources) != 1 || sources[0].Error == "" {
 		t.Fatalf("expected source failure diagnostic, got err=%v sources=%+v", err, sources)
+	}
+}
+
+// Building one subscription after TTL expiry must not wipe another subscription's
+// expired cache entry before it can serve stale-if-error during an outage.
+func TestOtherBuildDoesNotEvictStaleIfErrorFallback(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("init storage: %v", err)
+	}
+
+	var failB atomic.Bool
+	upA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("trojan://pw@1.1.1.1:443#Node-A\n"))
+	}))
+	defer upA.Close()
+	upB := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failB.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Write([]byte("trojan://pw@2.2.2.2:443#Node-B\n"))
+	}))
+	defer upB.Close()
+
+	if err := store.Save(&storage.Subscription{ID: "sub-a", Token: "ta", Enabled: true, Sources: []string{upA.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(&storage.Subscription{ID: "sub-b", Token: "tb", Enabled: true, Sources: []string{upB.URL}}); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := service.NewManager(store, fetcher.New(2*time.Second), 40*time.Millisecond)
+	if _, err := mgr.GetSubscription("sub-a", "ta"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.GetSubscription("sub-b", "tb"); err != nil {
+		t.Fatal(err)
+	}
+
+	failB.Store(true)
+	time.Sleep(70 * time.Millisecond)
+
+	// Rebuilding sub-a must leave sub-b's stale cache intact.
+	if _, err := mgr.GetSubscription("sub-a", "ta"); err != nil {
+		t.Fatal(err)
+	}
+	nodesB, err := mgr.GetSubscription("sub-b", "tb")
+	if err != nil || len(nodesB) != 1 || nodesB[0].Tag != "Node-B" {
+		t.Fatalf("sub-b stale-if-error fallback was evicted by sub-a build: err=%v nodes=%+v", err, nodesB)
+	}
+}
+
+// A ?refresh=1 Invalidate() or definition edit mid-flight must not let the
+// second caller attach to the obsolete pre-refresh/pre-edit flight.
+func TestInvalidateAndEditDoNotCoalesceOntoObsoleteFlight(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatalf("init storage: %v", err)
+	}
+
+	var calls atomic.Int32
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if n == 1 {
+			close(firstStarted)
+			<-releaseFirst
+			w.Write([]byte("trojan://pw@1.1.1.1:443#Stale-1\n"))
+			return
+		}
+		w.Write([]byte("trojan://pw@2.2.2.2:443#Fresh-2\n"))
+	}))
+	defer upstream.Close()
+
+	if err := store.Save(&storage.Subscription{ID: "race", Token: "t", Enabled: true, Sources: []string{upstream.URL}}); err != nil {
+		t.Fatal(err)
+	}
+	mgr := service.NewManager(store, fetcher.New(2*time.Second), time.Hour)
+
+	doneFirst := make(chan []*model.ProxyNode, 1)
+	go func() {
+		nodes, _ := mgr.GetSubscription("race", "t")
+		doneFirst <- nodes
+	}()
+	<-firstStarted
+
+	// Force refresh while flight #1 is still blocked on the network.
+	mgr.Invalidate("race")
+	nodesSecond, err := mgr.GetSubscription("race", "t")
+	if err != nil || len(nodesSecond) != 1 || nodesSecond[0].Tag != "Fresh-2" {
+		t.Fatalf("refreshed read got wrong nodes: err=%v nodes=%+v", err, nodesSecond)
+	}
+
+	close(releaseFirst)
+	<-doneFirst
+
+	// Cache must retain Fresh-2, not be overwritten by the late Stale-1 build.
+	cached, err := mgr.GetSubscription("race", "t")
+	if err != nil || len(cached) != 1 || cached[0].Tag != "Fresh-2" {
+		t.Fatalf("late obsolete flight overwrote cache: err=%v nodes=%+v", err, cached)
+	}
+}
+
+func TestRedactSourceNeverLeaksInlineOrMalformedSecrets(t *testing.T) {
+	store, err := storage.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(&storage.Subscription{
+		ID:      "bad",
+		Token:   "t",
+		Enabled: true,
+		Sources: []string{
+			"https://user:supersecret@evil.example/sub%ZZ?token=TOPSECRET",
+			"trojan://inlinepass@1.2.3.4:badport#Tag",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := service.NewManager(store, fetcher.New(time.Second), time.Minute)
+	_, err = mgr.GetSubscription("bad", "t")
+	if err == nil {
+		t.Fatal("expected upstream failure")
+	}
+	for _, secret := range []string{"TOPSECRET", "supersecret", "inlinepass"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("error leaked secret %q: %v", secret, err)
+		}
 	}
 }
