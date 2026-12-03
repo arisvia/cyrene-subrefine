@@ -40,9 +40,6 @@ func (m *keyMock) Resolve(id, token string) (*storage.Subscription, *storage.Sub
 }
 
 func (m *keyMock) Invalidate(string) {}
-func (m *keyMock) FullModes(string) (string, string) {
-	return "", ""
-}
 func (m *keyMock) UserInfo(string) (*model.SubscriptionInfo, []*model.SourceInfo, error) {
 	return m.info, m.sources, nil
 }

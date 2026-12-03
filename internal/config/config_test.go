@@ -3,8 +3,29 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// clearEnvPrefixes unsets only the configuration namespaces under test instead
+// of calling os.Clearenv(), which would also wipe TEMP/TMP and force Windows
+// t.TempDir() calls to fall back to C:\WINDOWS.
+func clearEnvPrefixes(t *testing.T, prefixes ...string) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(key, prefix) {
+				t.Setenv(key, "")
+				_ = os.Unsetenv(key)
+				break
+			}
+		}
+	}
+}
 
 // A published binary must never ship a credential that is readable in the
 // repository; with password auth the safe default is "no override", because
@@ -40,7 +61,7 @@ func TestAdminPasswordComesFromEnvironment(t *testing.T) {
 // An empty override must not resurrect a credential, and must not silently
 // discard a malformed one either.
 func TestLoadFromEnvIgnoresEmptyAndInvalid(t *testing.T) {
-	os.Clearenv()
+	clearEnvPrefixes(t, "CYRENE_")
 	cfg := DefaultConfig()
 	cfg.AdminPassword = "already-set"
 	cfg.Port = 3000
@@ -62,8 +83,8 @@ func TestLoadFromEnvIgnoresEmptyAndInvalid(t *testing.T) {
 // of silently configuring a server nobody can authenticate to. The names are
 // composed at runtime so the literal prefix stays out of the tree.
 func TestLegacyEnvNamesAreIgnored(t *testing.T) {
-	os.Clearenv()
 	legacy := "SUB" + "REFINE_"
+	clearEnvPrefixes(t, "CYRENE_", legacy)
 	t.Setenv(legacy+"ADMIN_TOKEN", "stale-token")
 	t.Setenv(legacy+"PORT", "9999")
 
