@@ -119,7 +119,7 @@ const Subscriptions: Component = () => {
     }
   }
 
-  const previewState = createMemo(() => (previewId() ? store.preview(previewId()) : { loading: false, error: '', nodes: [], uris: [], ids: [], info: null, sources: [] }))
+  const previewState = createMemo(() => (previewId() ? store.preview(previewId()) : { loading: false, error: '', nodes: [], uris: [], ids: [], info: null, sources: [], compare: null }))
 
   return (
     <>
@@ -287,6 +287,8 @@ const Subscriptions: Component = () => {
           error={previewState().error}
           nodes={previewState().nodes}
           uris={previewState().uris}
+          ids={previewState().ids}
+          compare={previewState().compare}
           onClose={() => setPreviewId('')}
           onRefresh={() => void store.runPreview(previewId(), true)}
         />

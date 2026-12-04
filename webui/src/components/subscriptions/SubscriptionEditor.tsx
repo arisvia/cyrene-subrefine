@@ -1,12 +1,15 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
-import { Alert, Button, Checkbox, FormField, Input, Modal, Select, Switch, Textarea, copyToClipboard, toast } from 'cyrene-ui'
+import {
+  Alert, Badge, Button, Checkbox, FormField, IconButton, Input, Modal, Select, Switch, Textarea,
+  IconCode, IconPlus, IconTrash, copyToClipboard, toast,
+} from 'cyrene-ui'
 import { formatBytes, formatExpiry, maskKey } from '@/lib/format'
 import { deliveryUrl } from '@/lib/sublinks'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useKeysStore } from '@/stores/keys'
 import { PipelineEditor } from './PipelineEditor'
-import type { PipelineStep, SubKeyRef, Subscription } from '@/types/domain'
+import type { PipelineStep, SourceInfo, SubKeyRef, Subscription } from '@/types/domain'
 
 // Mirrors storage.ValidateID (`^[A-Za-z0-9_-]{1,64}$`) — keep the two in sync.
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -25,12 +28,28 @@ function emptyDraft(): Subscription {
   return { id: '', name: '', token: '', sources: [], pipeline: [], enabled: true, created_at: 0, updated_at: 0 }
 }
 
+function cleanPipelineForSave(steps: PipelineStep[]): PipelineStep[] {
+  return steps.map(step => {
+    if (step.type !== 'sort') return step
+    const patterns = (step.sort_patterns ?? []).map(p => p.trim()).filter(Boolean)
+    return {
+      ...step,
+      sort_patterns: step.by === 'regex' && patterns.length ? patterns : undefined,
+    }
+  })
+}
+
 export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
   const { t } = useI18n()
   const subs = useSubscriptionsStore()
   const keysPool = useKeysStore()
   const [draft, setDraft] = createSignal<Subscription>(emptyDraft())
+  const [sourceList, setSourceList] = createSignal<string[]>([])
+  const [disabledSources, setDisabledSources] = createSignal<string[]>([])
+  const [newSourceInput, setNewSourceInput] = createSignal('')
+  const [batchMode, setBatchMode] = createSignal(false)
   const [sourcesText, setSourcesText] = createSignal('')
+  const [strictSources, setStrictSources] = createSignal(false)
   const [pipeline, setPipeline] = createSignal<PipelineStep[]>([])
   const [touched, setTouched] = createSignal(false)
   // Attached global keys (references only); credentials live on the Keys page.
@@ -40,8 +59,14 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
   createEffect(() => {
     if (!props.open) return
     const src = props.initial ?? emptyDraft()
+    const list = [...(src.sources ?? [])]
     setDraft({ ...src })
-    setSourcesText((src.sources ?? []).join('\n'))
+    setSourceList(list)
+    setDisabledSources([...(src.disabled_sources ?? [])])
+    setSourcesText(list.join('\n'))
+    setNewSourceInput('')
+    setBatchMode(false)
+    setStrictSources(Boolean(src.strict_sources))
     setPipeline((src.pipeline ?? []).map(s => ({ ...s })))
     setRefs((src.keys ?? []).map(r => ({ id: r.id, disabled: [...(r.disabled ?? [])] })))
     setExpandedRef(null)
@@ -84,8 +109,65 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
     }
   }
 
+  const syncFromText = (raw: string) => {
+    setSourcesText(raw)
+    const next = raw.split('\n').map(s => s.trim()).filter(Boolean)
+    setSourceList(next)
+    setDisabledSources(prev => prev.filter(d => next.includes(d)))
+  }
+
+  const switchSourceMode = (toBatch: boolean) => {
+    if (toBatch) {
+      setSourcesText(sourceList().join('\n'))
+    }
+    setBatchMode(toBatch)
+  }
+
+  const addSource = () => {
+    const val = newSourceInput().trim()
+    if (!val) return
+    if (!sourceList().includes(val)) {
+      const next = [...sourceList(), val]
+      setSourceList(next)
+      setSourcesText(next.join('\n'))
+    }
+    setNewSourceInput('')
+  }
+
+  const updateSourceAt = (idx: number, val: string) => {
+    const old = sourceList()[idx]
+    const next = sourceList().map((s, i) => (i === idx ? val : s))
+    setSourceList(next)
+    setSourcesText(next.join('\n'))
+    if (old && old !== val) {
+      setDisabledSources(prev => prev.map(d => (d === old ? val : d)))
+    }
+  }
+
+  const removeSourceAt = (idx: number) => {
+    const target = sourceList()[idx]
+    const next = sourceList().filter((_, i) => i !== idx)
+    setSourceList(next)
+    setSourcesText(next.join('\n'))
+    if (target) setDisabledSources(prev => prev.filter(d => d !== target))
+  }
+
+  const toggleSourceEnabled = (src: string, enabled: boolean) => {
+    setDisabledSources(prev => {
+      const set = new Set(prev)
+      if (enabled) set.delete(src)
+      else set.add(src)
+      return [...set]
+    })
+  }
+
   const editing = () => !!props.initial
-  const sources = createMemo(() => sourcesText().split('\n').map(s => s.trim()).filter(Boolean))
+  const sources = createMemo(() => sourceList().map(s => s.trim()).filter(Boolean))
+  const normalizedDisabled = createMemo(() => disabledSources().map(d => d.trim()).filter(Boolean))
+  const activeSources = createMemo(() => sources().filter(s => !normalizedDisabled().includes(s)))
+
+  const previewSources = createMemo<SourceInfo[]>(() =>
+    editing() ? (subs.preview(props.initial!.id).sources ?? []) : [])
 
   const problems = createMemo(() => {
     const out: string[] = []
@@ -94,6 +176,7 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
     else if (!ID_PATTERN.test(d.id.trim())) out.push(t('subs.idPattern'))
     if (!refs().length) out.push(t('subs.keysRequired'))
     if (!sources().length) out.push(t('subs.sourcesRequired'))
+    else if (!activeSources().length) out.push(t('subs.activeSourceRequired'))
     return out
   })
 
@@ -103,6 +186,8 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
   const submit = () => {
     setTouched(true)
     if (problems().length) return
+    const cleanSources = sources()
+    const cleanDisabled = normalizedDisabled().filter(d => cleanSources.includes(d))
     props.onSubmit({
       ...draft(),
       id: draft().id.trim(),
@@ -110,9 +195,11 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
       // References only; the server re-syncs the mirrored primary token.
       keys: refs().map(r => ({ id: r.id, disabled: (r.disabled ?? []).filter(Boolean) })),
       token: keysPool.byId(refs()[0]?.id ?? '')?.token ?? draft().token.trim(),
-      sources: sources(),
+      sources: cleanSources,
+      disabled_sources: cleanDisabled.length ? cleanDisabled : undefined,
+      strict_sources: strictSources() || undefined,
       user_agent: draft().user_agent?.trim() || undefined,
-      pipeline: pipeline(),
+      pipeline: cleanPipelineForSave(pipeline()),
     })
   }
 
@@ -287,17 +374,120 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
           </div>
         </div>
 
-        <FormField label={t('subs.sources')} hint={t('subs.sourcesHint')}>
-          <Textarea
-            rows={5}
-            class="font-mono text-xs leading-relaxed resize-y"
-            value={sourcesText()}
-            placeholder={'https://airport.example.com/api/v1/client/subscribe?token=xxx\nvless://uuid@host:443?security=reality#self-hosted'}
-            ariaLabel={t('subs.sources')}
-            onInput={setSourcesText}
-          />
-          <div class="pt-1 text-2xs text-faint tabular-nums">{t('subs.sourcesCount', { count: sources().length })}</div>
-        </FormField>
+        <div class="rounded-control border border-glass-border bg-surface-inset/40 p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-medium text-foreground">{t('subs.sources')}</span>
+                <Badge tone="gray">{t('subs.sourcesCount', { count: sources().length })}</Badge>
+              </div>
+              <div class="text-xs text-faint">{t('subs.sourcesHint')}</div>
+            </div>
+            <Button size="sm" variant="secondary" onClick={() => switchSourceMode(!batchMode())}>
+              <IconCode size={13} />
+              {batchMode() ? t('subs.sourcesListMode') : t('subs.sourcesBatchMode')}
+            </Button>
+          </div>
+
+          <Show
+            when={!batchMode()}
+            fallback={
+              <Textarea
+                rows={5}
+                class="font-mono text-xs leading-relaxed resize-y"
+                value={sourcesText()}
+                placeholder={'https://airport.example.com/api/v1/client/subscribe?token=xxx\nvless://uuid@host:443?security=reality#self-hosted'}
+                ariaLabel={t('subs.sources')}
+                onInput={syncFromText}
+              />
+            }
+          >
+            <div class="flex gap-2">
+              <Input
+                size="sm"
+                class="flex-1 font-mono text-xs"
+                value={newSourceInput()}
+                placeholder={t('subs.addSourcePlaceholder')}
+                ariaLabel={t('subs.addSource')}
+                onInput={setNewSourceInput}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addSource()
+                  }
+                }}
+              />
+              <Button size="sm" variant="secondary" disabled={!newSourceInput().trim()} onClick={addSource}>
+                <IconPlus size={13} />
+                {t('subs.addSource')}
+              </Button>
+            </div>
+
+            <Show when={sourceList().length > 0}>
+              <div class="space-y-1.5">
+                <For each={sourceList()}>
+                  {(src, idx) => {
+                    const isEnabled = () => !disabledSources().includes(src)
+                    const info = () => previewSources()[idx()]
+                    return (
+                      <div class={`flex flex-wrap items-center gap-2 rounded-control border px-2.5 py-2 transition-colors ${
+                        isEnabled()
+                          ? 'border-glass-border/70 bg-surface/40'
+                          : 'border-glass-border/40 bg-surface-inset/30 opacity-65'
+                      }`}>
+                        <Switch
+                          ariaLabel={src}
+                          checked={isEnabled()}
+                          onChange={on => toggleSourceEnabled(src, on)}
+                        />
+                        <div class="min-w-0 flex-1">
+                          <Input
+                            size="sm"
+                            class="w-full font-mono text-xs"
+                            ariaLabel={`${t('subs.sources')} #${idx() + 1}`}
+                            value={src}
+                            onInput={v => updateSourceAt(idx(), v)}
+                          />
+                        </div>
+                        <Show when={info()}>
+                          {si => (
+                            <Show when={!si().disabled} fallback={<Badge tone="gray">{t('common.disabled')}</Badge>}>
+                              <Show when={!si().error} fallback={
+                                <span title={si().error}><Badge tone="red">{t('common.loadFailed')}</Badge></span>
+                              }>
+                                <Badge tone="green">{t('subs.nodeCount', { count: si().nodes ?? 0 })}</Badge>
+                              </Show>
+                            </Show>
+                          )}
+                        </Show>
+                        <IconButton
+                          size="sm"
+                          class="hover:text-danger shrink-0"
+                          aria-label={t('common.delete')}
+                          onClick={() => removeSourceAt(idx())}
+                        >
+                          <IconTrash size={14} />
+                        </IconButton>
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </Show>
+          </Show>
+
+          <div class="flex items-center justify-between gap-3 border-t border-glass-border/50 pt-2.5">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-foreground">{t('subs.strictSourcesTitle')}</div>
+              <div class="text-2xs text-faint">{t('subs.strictSourcesHint')}</div>
+            </div>
+            <Switch
+              ariaLabel={t('subs.strictSourcesTitle')}
+              checked={strictSources()}
+              onChange={setStrictSources}
+            />
+          </div>
+        </div>
 
         <FormField label={t('subs.userAgent')} hint={t('subs.userAgentHint')}>
           <Input
@@ -310,10 +500,10 @@ export const SubscriptionEditor: Component<SubscriptionEditorProps> = props => {
           />
         </FormField>
 
-        <Show when={editing() && (subs.preview(props.initial!.id).sources?.length ?? 0) > 0}>
+        <Show when={editing() && previewSources().some(s => s.reported || s.error)}>
           <div class="rounded-control border border-glass-border/60 bg-surface-inset/30 p-2.5 space-y-1">
             <div class="text-xs text-muted">{t('subs.sourceInfo')}</div>
-            <For each={subs.preview(props.initial!.id).sources}>
+            <For each={previewSources().filter(s => s.reported || s.error)}>
               {s => {
                 const used = (s.upload ?? 0) + (s.download ?? 0)
                 return (

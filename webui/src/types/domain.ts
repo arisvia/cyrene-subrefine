@@ -67,12 +67,17 @@ export interface PipelineStep {
   include?: string
   exclude?: string
   types?: Protocol[]
+  regions?: string[]
+  exclude_regions?: string[]
   fingerprint?: string
   detour?: string
   insecure?: boolean
-  by?: 'tag' | 'protocol'
+  udp?: boolean
+  by?: 'tag' | 'protocol' | 'regex'
   order?: 'asc' | 'desc'
+  sort_patterns?: string[]
   flag_mode?: 'add' | 'remove' | 'normalize'
+  rename_duplicates?: boolean
 }
 
 /** A global delivery credential, shared by any number of subscriptions. */
@@ -103,6 +108,8 @@ export interface Subscription {
   token: string
   keys?: SubKeyRef[]
   sources: string[]
+  disabled_sources?: string[]
+  strict_sources?: boolean
   user_agent?: string
   pipeline: PipelineStep[]
   enabled: boolean
@@ -117,8 +124,11 @@ export interface FamilyOptions {
 }
 
 export interface TemplateOptions {
+  dir_configured?: boolean
   singbox: FamilyOptions
   clash: FamilyOptions
+  singbox_file?: string
+  clash_file?: string
 }
 
 /** Upstream account metadata (subscription-userinfo), bytes + unix seconds. */
@@ -135,7 +145,41 @@ export interface SubscriptionInfo {
 export interface SourceInfo extends SubscriptionInfo {
   source: string
   nodes?: number
+  disabled?: boolean
   error?: string
+}
+
+export interface PipelineStepStat {
+  index: number
+  type: PipelineType | string
+  in: number
+  out: number
+  dropped: number
+}
+
+export interface PipelineRenameDiff {
+  id: string
+  type: Protocol
+  before: string
+  after: string
+}
+
+export interface PipelineDropRecord {
+  tag: string
+  type: Protocol
+  server: string
+  port: number
+  step_index: number
+  step_type: PipelineType | string
+  reason: 'filter' | 'duplicate'
+}
+
+export interface PipelineCompare {
+  raw_count: number
+  final_count: number
+  steps?: PipelineStepStat[]
+  renamed?: PipelineRenameDiff[]
+  dropped?: PipelineDropRecord[]
 }
 
 export interface NodePreview {
@@ -150,6 +194,8 @@ export interface NodePreview {
   userinfo?: SubscriptionInfo
   /** Per-source account breakdown for the console. */
   sources?: SourceInfo[]
+  /** Pipeline transformation summary for before/after debugging. */
+  compare?: PipelineCompare
 }
 
 export interface AdminInfo {
@@ -188,3 +234,6 @@ export const PROTOCOL_TONES: Record<Protocol, BadgeTone> = {
 
 /** uTLS fingerprints offered by the decorate operator (sing-box / mihomo set). */
 export const FINGERPRINTS = ['chrome', 'firefox', 'safari', 'edge', 'ios', 'android', 'random']
+
+/** Frequently filtered ISO2 region codes offered as quick-select chips. */
+export const COMMON_REGIONS = ['HK', 'JP', 'SG', 'TW', 'US', 'GB', 'DE', 'KR'] as const

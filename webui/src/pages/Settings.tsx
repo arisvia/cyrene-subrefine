@@ -1,20 +1,23 @@
-import { type Component, type JSX, For, createSignal, Show } from 'solid-js'
+import { type Component, type JSX, For, createSignal, onMount, Show } from 'solid-js'
 import { useI18n, type I18nKey } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useTemplatesStore } from '@/stores/templates'
 import {
   Alert, Badge, Button, Card, FormField, Input, PageHeader, Segmented, StatusDot, TabTransition,
-  IconInfo, IconKey, IconLink, IconLock, IconServer, toast,
+  IconInfo, IconKey, IconLayers, IconLink, IconLock, IconRotateCcw, IconServer, toast,
 } from 'cyrene-ui'
 import { AppearancePanel } from '@/components/settings/AppearancePanel'
+import { DataPanel } from '@/components/settings/DataPanel'
 import { formatVersion } from '@/lib/format'
 
-type SettingsTab = 'security' | 'appearance' | 'system'
+type SettingsTab = 'security' | 'appearance' | 'data' | 'system'
 
-const TAB_ORDER: SettingsTab[] = ['security', 'appearance', 'system']
+const TAB_ORDER: SettingsTab[] = ['security', 'appearance', 'data', 'system']
 
 const HOST_HINT_KEYS: Record<SettingsTab, I18nKey> = {
   security: 'settings.hosts.security',
   appearance: 'settings.hosts.appearance',
+  data: 'settings.hosts.data',
   system: 'settings.hosts.system',
 }
 
@@ -57,11 +60,25 @@ const CardSectionHeader: Component<CardSectionHeaderProps> = props => (
 const Settings: Component = () => {
   const { t } = useI18n()
   const auth = useAuthStore()
+  const templates = useTemplatesStore()
   const [tab, setTab] = createSignal<SettingsTab>('security')
   const [currentPw, setCurrentPw] = createSignal('')
   const [newPw, setNewPw] = createSignal('')
   const [confirmPw, setConfirmPw] = createSignal('')
   const [pwError, setPwError] = createSignal('')
+
+  onMount(() => {
+    void templates.load()
+  })
+
+  async function handleReloadTemplates() {
+    const res = await templates.reload()
+    if (res.ok) {
+      toast.success(t('settings.systemSection.templatesReloaded'))
+    } else {
+      toast.error(t('settings.systemSection.templatesReloadFailed', { reason: res.error ?? 'error' }))
+    }
+  }
 
   async function handleChangePassword(e: Event) {
     e.preventDefault()
@@ -99,7 +116,7 @@ const Settings: Component = () => {
         actions={
           <div class="flex items-center gap-2 text-xs text-muted">
             <Show
-              when={auth.busy()}
+              when={auth.busy() || templates.reloading()}
               fallback={
                 <span class="flex items-center gap-1.5 text-faint">
                   <span class="w-1.5 h-1.5 rounded-full bg-success" />
@@ -121,6 +138,7 @@ const Settings: Component = () => {
           options={[
             { value: 'security', label: t('settings.tabs.security') },
             { value: 'appearance', label: t('settings.tabs.appearance') },
+            { value: 'data', label: t('settings.tabs.data') },
             { value: 'system', label: t('settings.tabs.system') },
           ]}
         />
@@ -232,6 +250,7 @@ const Settings: Component = () => {
             </div>
           ),
           appearance: () => <AppearancePanel />,
+          data: () => <DataPanel />,
           system: () => (
             <div class="space-y-6">
               <Card class="p-5 space-y-4">
@@ -253,6 +272,65 @@ const Settings: Component = () => {
                       {auth.info() ? `${auth.info()!.host}:${auth.info()!.port}` : '—'}
                     </div>
                   </div>
+                </div>
+              </Card>
+
+              <Card class="p-5 space-y-4">
+                <CardSectionHeader
+                  icon={<IconLayers size={18} class="text-accent" />}
+                  title={t('settings.systemSection.templatesTitle')}
+                  subtitle={t('settings.systemSection.templatesSubtitle')}
+                  badge={
+                    <Badge tone={templates.options().dir_configured ? 'green' : 'gray'}>
+                      {templates.options().dir_configured
+                        ? t('settings.systemSection.templatesConfigured')
+                        : t('settings.systemSection.templatesUnconfigured')}
+                    </Badge>
+                  }
+                />
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div class="p-4 rounded-xl bg-surface-inset space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium text-foreground">sing-box</span>
+                      <Badge tone={templates.options().singbox.available ? 'green' : 'gray'}>
+                        {templates.options().singbox_file || (templates.options().singbox.available ? 'loaded' : t('common.disabled'))}
+                      </Badge>
+                    </div>
+                    <div class="text-2xs text-faint font-mono truncate">
+                      {templates.options().singbox.inbounds.length
+                        ? `inbounds: ${templates.options().singbox.inbounds.join(', ')}`
+                        : t('settings.systemSection.templatesNoInbounds')}
+                    </div>
+                  </div>
+
+                  <div class="p-4 rounded-xl bg-surface-inset space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium text-foreground">Clash.Meta</span>
+                      <Badge tone={templates.options().clash.available ? 'green' : 'gray'}>
+                        {templates.options().clash_file || (templates.options().clash.available ? 'loaded' : t('common.disabled'))}
+                      </Badge>
+                    </div>
+                    <div class="text-2xs text-faint font-mono truncate">
+                      {templates.options().clash.inbounds.length
+                        ? `inbounds: ${templates.options().clash.inbounds.join(', ')}`
+                        : t('settings.systemSection.templatesNoInbounds')}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between gap-3">
+                  <p class="text-2xs text-faint">{t('settings.systemSection.templatesHint')}</p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={templates.reloading()}
+                    disabled={!templates.options().dir_configured}
+                    onClick={() => void handleReloadTemplates()}
+                  >
+                    <IconRotateCcw size={13} />
+                    {t('settings.systemSection.reloadTemplates')}
+                  </Button>
                 </div>
               </Card>
 

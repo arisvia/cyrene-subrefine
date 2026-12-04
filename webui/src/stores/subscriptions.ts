@@ -1,6 +1,6 @@
 import { createRoot, createSignal, createMemo, untrack, type Accessor } from 'solid-js'
 import { api, apiDelete, apiPost } from '@/lib/api'
-import type { NodePreview, ProxyNode, SourceInfo, Subscription, SubscriptionInfo } from '@/types/domain'
+import type { NodePreview, PipelineCompare, ProxyNode, SourceInfo, Subscription, SubscriptionInfo } from '@/types/domain'
 
 export interface PreviewState {
   loading: boolean
@@ -14,9 +14,11 @@ export interface PreviewState {
   info: SubscriptionInfo | null
   /** Per-source account breakdown. */
   sources: SourceInfo[]
+  /** Pipeline before/after comparison summary. */
+  compare: PipelineCompare | null
 }
 
-const EMPTY_PREVIEW: PreviewState = { loading: false, error: '', nodes: [], uris: [], ids: [], info: null, sources: [] }
+const EMPTY_PREVIEW: PreviewState = { loading: false, error: '', nodes: [], uris: [], ids: [], info: null, sources: [], compare: null }
 
 export interface SubscriptionsStore {
   subs: Accessor<Subscription[]>
@@ -99,6 +101,9 @@ function createSubscriptionsStore(): SubscriptionsStore {
   }
 
   function invalidate() {
+    storeEpoch++
+    inFlight.clear()
+    setPreviews({})
     loaded = false
     if (untrack(subs).length > 0) {
       void load(true)
@@ -161,12 +166,12 @@ function createSubscriptionsStore(): SubscriptionsStore {
         setPreviews(p => ({ ...p, [id]: {
           loading: false, error: '',
           nodes: res.nodes ?? [], uris: res.uris ?? [], ids: res.ids ?? [],
-          info: res.userinfo ?? null, sources: res.sources ?? [],
+          info: res.userinfo ?? null, sources: res.sources ?? [], compare: res.compare ?? null,
         } }))
       } catch (err) {
         if (epoch !== storeEpoch || previewGen.get(id) !== gen) return
         const msg = err instanceof Error ? err.message : 'preview failed'
-        setPreviews(p => ({ ...p, [id]: { loading: false, error: msg, nodes: [], uris: [], ids: [], info: null, sources: [] } }))
+        setPreviews(p => ({ ...p, [id]: { loading: false, error: msg, nodes: [], uris: [], ids: [], info: null, sources: [], compare: null } }))
       } finally {
         releaseSlot()
         if (inFlight.get(id)?.gen === gen) {

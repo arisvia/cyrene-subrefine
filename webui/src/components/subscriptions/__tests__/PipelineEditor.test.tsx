@@ -64,4 +64,32 @@ describe('PipelineEditor', () => {
 
     expect(onChange).toHaveBeenCalledWith([{ type: 'sort', by: 'tag', order: 'asc' }])
   })
+
+  it('toggles region chips on filter and enables regex sort / renameDuplicates / UDP', () => {
+    const onChange = vi.fn()
+    const { unmount } = editor([{ type: 'filter' }], onChange)
+    fireEvent.click(screen.getAllByRole('button', { name: 'HK' })[0])
+    expect(onChange).toHaveBeenCalledWith([{ type: 'filter', regions: ['HK'] }])
+    unmount()
+
+    const onSortChange = vi.fn()
+    const sortView = editor([{ type: 'sort', by: 'regex', sort_patterns: ['HK'] }], onSortChange)
+    fireEvent.input(sortView.getByLabelText('正则权重规则（自上而下优先，每行一条）'), {
+      target: { value: 'HK\nJP' },
+    })
+    expect(onSortChange).toHaveBeenCalledWith([{ type: 'sort', by: 'regex', sort_patterns: ['HK', 'JP'] }])
+    sortView.unmount()
+
+    const onDupChange = vi.fn()
+    const dupView = editor([{ type: 'deduplicate' }], onDupChange)
+    fireEvent.click(dupView.getByLabelText('对不同配置但标签重名的节点自动加序号后缀（如 02、03）'))
+    expect(onDupChange).toHaveBeenCalledWith([{ type: 'deduplicate', rename_duplicates: true }])
+    dupView.unmount()
+
+    const onDecChange = vi.fn()
+    const decView = editor([{ type: 'decorate' }], onDecChange)
+    fireEvent.click(decView.getByLabelText('UDP 转发'))
+    fireEvent.click(screen.getByText('强制开启 UDP'))
+    expect(onDecChange).toHaveBeenCalledWith([{ type: 'decorate', udp: true }])
+  })
 })

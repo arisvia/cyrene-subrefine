@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library'
 import { setLocale } from '@/i18n'
 import { NodePreviewModal } from '../NodePreviewModal'
-import type { ProxyNode } from '@/types/domain'
+import type { PipelineCompare, ProxyNode } from '@/types/domain'
 
 setLocale('zh-CN')
 
@@ -28,7 +28,7 @@ const beta: ProxyNode = {
 const uriA = 'ss://k@1.2.3.4:8389#Alpha'
 const uriB = 'trojan://q@5.6.7.8:443#Beta'
 
-function openModal(nodes: ProxyNode[], uris?: string[]) {
+function openModal(nodes: ProxyNode[], uris?: string[], compare?: PipelineCompare | null) {
   return render(() => (
     <NodePreviewModal
       open
@@ -37,6 +37,7 @@ function openModal(nodes: ProxyNode[], uris?: string[]) {
       error=""
       nodes={nodes}
       uris={uris}
+      compare={compare}
       onClose={() => undefined}
       onRefresh={() => undefined}
     />
@@ -72,5 +73,23 @@ describe('NodePreviewModal', () => {
     fireEvent.click(screen.getByLabelText('复制'))
     await waitFor(() => expect(copied.length).toBe(1))
     expect(JSON.parse(copied[0]).tag).toBe('Alpha')
+  })
+
+  it('displays pipeline compare stats, original tags and dropped nodes', async () => {
+    const compare: PipelineCompare = {
+      raw_count: 3,
+      final_count: 1,
+      steps: [{ index: 0, type: 'filter', in: 3, out: 1, dropped: 2 }],
+      renamed: [{ id: 'a1', type: 'shadowsocks', before: 'Raw-Alpha', after: 'Alpha' }],
+      dropped: [{ tag: 'Promo-01', type: 'trojan', server: '9.9.9.9', port: 443, step_index: 0, step_type: 'filter', reason: 'filter' }],
+    }
+    openModal([alpha], [uriA], compare)
+
+    expect(screen.getByText('源节点 3 → 管线输出 1')).toBeTruthy()
+    expect(screen.getByText('原名: Raw-Alpha')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('tab', { name: '对比分析' }))
+    await waitFor(() => expect(screen.getByText('Promo-01')).toBeTruthy())
+    expect(screen.getByText('Raw-Alpha')).toBeTruthy()
   })
 })
