@@ -3,7 +3,6 @@ package parser
 import (
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 
 	"github.com/arisvia/cyrene-subrefine/internal/core/model"
@@ -97,20 +96,17 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 
 	case "vless":
 		node := &model.ProxyNode{
-			Tag:         tag,
-			Type:        model.ProtoVLESS,
-			Server:      server,
-			Port:        port,
-			UUID:        getString(m, "uuid"),
-			Flow:        getString(m, "flow"),
-			Network:     model.TransportTCP,
-			Fingerprint: getString(m, "client-fingerprint"),
-			ServerName:  firstNonEmpty(getString(m, "servername"), getString(m, "sni")),
-			Insecure:    getBool(m, "skip-cert-verify"),
-			ALPN:        getStringSlice(m, "alpn"),
-			UDP:         udpPtr,
-			Detour:      detour,
+			Tag:     tag,
+			Type:    model.ProtoVLESS,
+			Server:  server,
+			Port:    port,
+			UUID:    getString(m, "uuid"),
+			Flow:    getString(m, "flow"),
+			Network: model.TransportTCP,
+			UDP:     udpPtr,
+			Detour:  detour,
 		}
+		applyClashTLS(node, m, true, true)
 		if getBool(m, "tls") {
 			node.Security = model.SecurityTLS
 		}
@@ -124,39 +120,34 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 
 	case "trojan":
 		node := &model.ProxyNode{
-			Tag:         tag,
-			Type:        model.ProtoTrojan,
-			Server:      server,
-			Port:        port,
-			Password:    getString(m, "password"),
-			Security:    model.SecurityTLS,
-			Fingerprint: getString(m, "client-fingerprint"),
-			ServerName:  firstNonEmpty(getString(m, "sni"), getString(m, "servername")),
-			Insecure:    getBool(m, "skip-cert-verify"),
-			ALPN:        getStringSlice(m, "alpn"),
-			Network:     model.TransportTCP,
-			UDP:         udpPtr,
-			Detour:      detour,
+			Tag:      tag,
+			Type:     model.ProtoTrojan,
+			Server:   server,
+			Port:     port,
+			Password: getString(m, "password"),
+			Security: model.SecurityTLS,
+			Network:  model.TransportTCP,
+			UDP:      udpPtr,
+			Detour:   detour,
 		}
+		applyClashTLS(node, m, false, true)
 		parseClashTransport(node, m)
 		return node, nil
 
 	case "anytls":
-		return &model.ProxyNode{
-			Tag:         tag,
-			Type:        model.ProtoAnyTLS,
-			Server:      server,
-			Port:        port,
-			Password:    getString(m, "password"),
-			Security:    model.SecurityTLS,
-			Network:     model.TransportTCP,
-			ServerName:  firstNonEmpty(getString(m, "sni"), getString(m, "servername")),
-			Fingerprint: getString(m, "client-fingerprint"),
-			Insecure:    getBool(m, "skip-cert-verify"),
-			ALPN:        getStringSlice(m, "alpn"),
-			UDP:         udpPtr,
-			Detour:      detour,
-		}, nil
+		node := &model.ProxyNode{
+			Tag:      tag,
+			Type:     model.ProtoAnyTLS,
+			Server:   server,
+			Port:     port,
+			Password: getString(m, "password"),
+			Security: model.SecurityTLS,
+			Network:  model.TransportTCP,
+			UDP:      udpPtr,
+			Detour:   detour,
+		}
+		applyClashTLS(node, m, false, true)
+		return node, nil
 
 	case "hysteria2":
 		node := &model.ProxyNode{
@@ -166,9 +157,6 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 			Port:        port,
 			Password:    getString(m, "password"),
 			Security:    model.SecurityTLS,
-			ServerName:  firstNonEmpty(getString(m, "sni"), getString(m, "servername")),
-			Insecure:    getBool(m, "skip-cert-verify"),
-			ALPN:        getStringSlice(m, "alpn"),
 			UpMbps:      model.ParseBandwidthMbps(m["up"]),
 			DownMbps:    model.ParseBandwidthMbps(m["down"]),
 			ObfsType:    getString(m, "obfs"),
@@ -178,6 +166,7 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 			UDP:         udpPtr,
 			Detour:      detour,
 		}
+		applyClashTLS(node, m, false, false)
 		if node.ObfsType == "none" {
 			node.ObfsType = ""
 		}
@@ -188,7 +177,7 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 		if uuid == "" {
 			return nil, fmt.Errorf("tuic v4 token-only node without uuid is unsupported")
 		}
-		return &model.ProxyNode{
+		node := &model.ProxyNode{
 			Tag:               tag,
 			Type:              model.ProtoTUIC,
 			Server:            server,
@@ -196,34 +185,30 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 			UUID:              uuid,
 			Password:          getString(m, "password"),
 			Security:          model.SecurityTLS,
-			ServerName:        firstNonEmpty(getString(m, "sni"), getString(m, "servername")),
-			Insecure:          getBool(m, "skip-cert-verify"),
 			DisableSNI:        getBool(m, "disable-sni"),
-			ALPN:              getStringSlice(m, "alpn"),
 			CongestionControl: getString(m, "congestion-controller"),
 			UDPRelayMode:      getString(m, "udp-relay-mode"),
 			ZeroRTTHandshake:  getBool(m, "reduce-rtt"),
 			UDP:               udpPtr,
 			Detour:            detour,
-		}, nil
+		}
+		applyClashTLS(node, m, false, false)
+		return node, nil
 
 	case "vmess":
 		node := &model.ProxyNode{
-			Tag:         tag,
-			Type:        model.ProtoVMess,
-			Server:      server,
-			Port:        port,
-			UUID:        getString(m, "uuid"),
-			AlterID:     getInt(m, "alterId"),
-			Cipher:      getString(m, "cipher"),
-			Fingerprint: getString(m, "client-fingerprint"),
-			ServerName:  firstNonEmpty(getString(m, "servername"), getString(m, "sni")),
-			Insecure:    getBool(m, "skip-cert-verify"),
-			ALPN:        getStringSlice(m, "alpn"),
-			Network:     model.TransportTCP,
-			UDP:         udpPtr,
-			Detour:      detour,
+			Tag:     tag,
+			Type:    model.ProtoVMess,
+			Server:  server,
+			Port:    port,
+			UUID:    getString(m, "uuid"),
+			AlterID: getInt(m, "alterId"),
+			Cipher:  getString(m, "cipher"),
+			Network: model.TransportTCP,
+			UDP:     udpPtr,
+			Detour:  detour,
 		}
+		applyClashTLS(node, m, true, true)
 		if getBool(m, "tls") {
 			node.Security = model.SecurityTLS
 		}
@@ -257,6 +242,19 @@ func parseClashProxy(m map[string]any) (*model.ProxyNode, error) {
 		return node, nil
 	}
 	return nil, fmt.Errorf("unsupported clash proxy type: %s", proto)
+}
+
+func applyClashTLS(node *model.ProxyNode, m map[string]any, preferServerName, withFingerprint bool) {
+	if preferServerName {
+		node.ServerName = firstNonEmpty(getString(m, "servername"), getString(m, "sni"))
+	} else {
+		node.ServerName = firstNonEmpty(getString(m, "sni"), getString(m, "servername"))
+	}
+	if withFingerprint {
+		node.Fingerprint = getString(m, "client-fingerprint")
+	}
+	node.Insecure = getBool(m, "skip-cert-verify")
+	node.ALPN = getStringSlice(m, "alpn")
 }
 
 func ensureCIDR(addr string, v6 bool) string {
@@ -301,12 +299,7 @@ func parseClashTransport(node *model.ProxyNode, m map[string]any) {
 		}
 		rawPath := getString(wsOpts, "path")
 		if node.Network == model.TransportWS {
-			cleanPath, ed, edHeader := model.ParseWSPathEarlyData(rawPath)
-			node.Path = cleanPath
-			if ed > 0 {
-				node.MaxEarlyData = ed
-				node.EarlyDataHeader = edHeader
-			}
+			applyWSEarlyData(node, rawPath)
 		} else {
 			node.Path = rawPath
 		}
@@ -376,21 +369,17 @@ func getInt(m map[string]any, key string) int {
 	if m == nil {
 		return 0
 	}
-	if v, ok := m[key]; ok && v != nil {
-		switch val := v.(type) {
-		case int:
-			return val
-		case float64:
-			return int(val)
-		case string:
-			n, _ := strconv.Atoi(strings.TrimSpace(val))
-			if n == 0 {
-				fmt.Sscanf(val, "%d", &n)
-			}
-			return n
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0
+	}
+	n := parseAnyInt(v)
+	if n == 0 {
+		if s, ok := v.(string); ok {
+			fmt.Sscanf(s, "%d", &n)
 		}
 	}
-	return 0
+	return n
 }
 
 func getBool(m map[string]any, key string) bool {

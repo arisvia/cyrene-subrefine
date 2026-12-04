@@ -170,12 +170,7 @@ func applySingboxTransport(node *model.ProxyNode, tr *singboxTransport) {
 		node.Host = node.HeaderHost()
 	}
 	if node.Network == model.TransportWS && node.MaxEarlyData == 0 && node.Path != "" {
-		cleanPath, ed, edHeader := model.ParseWSPathEarlyData(node.Path)
-		if ed > 0 {
-			node.Path = cleanPath
-			node.MaxEarlyData = ed
-			node.EarlyDataHeader = edHeader
-		}
+		applyWSEarlyData(node, node.Path)
 	}
 }
 

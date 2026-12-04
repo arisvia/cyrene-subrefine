@@ -333,17 +333,6 @@ func applyClashTransport(p map[string]any, n *model.ProxyNode) {
 // complete, loadable configuration (groups, rules, inbounds) is the
 // full-template render path, not this one.
 func ToClashYAML(nodes []*model.ProxyNode) ([]byte, error) {
-	proxies := make([]map[string]any, 0, len(nodes))
-	used := map[string]int{}
-	for _, n := range nodes {
-		if n == nil {
-			continue
-		}
-		cpy := n.Clone()
-		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
-		if p, err := ToClashProxy(cpy); err == nil && p != nil {
-			proxies = append(proxies, p)
-		}
-	}
+	proxies, _ := collectTaggedNodes(nodes, map[string]int{}, nil, ToClashProxy)
 	return yaml.Marshal(map[string]any{"proxies": proxies})
 }

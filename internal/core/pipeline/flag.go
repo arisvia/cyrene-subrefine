@@ -109,11 +109,16 @@ const (
 func Flag(nodes []*model.ProxyNode, mode string) []*model.ProxyNode {
 	out := make([]*model.ProxyNode, len(nodes))
 	for i, n := range nodes {
-		c := n.Clone()
-		c.Tag = applyFlag(c.Tag, mode)
-		out[i] = c
+		out[i] = n.Clone()
 	}
+	flagInPlace(out, mode)
 	return out
+}
+
+func flagInPlace(nodes []*model.ProxyNode, mode string) {
+	for _, n := range nodes {
+		n.Tag = applyFlag(n.Tag, mode)
+	}
 }
 
 func applyFlag(tag, mode string) string {

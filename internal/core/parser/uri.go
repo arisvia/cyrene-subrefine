@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -215,9 +214,7 @@ func parseShadowsocks(u *url.URL, tag string) (*model.ProxyNode, error) {
 	if plugin := q.Get("plugin"); plugin != "" {
 		node.Plugin, node.PluginOpts = model.ParseSIP003Plugin(plugin, "")
 	}
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("SS-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "SS")
 	return node, nil
 }
 
@@ -259,9 +256,7 @@ func parseShadowsocksPayload(s, tag string) (*model.ProxyNode, error) {
 		Server:   host,
 		Port:     port,
 	}
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("SS-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "SS")
 	return node, nil
 }
 
@@ -277,26 +272,20 @@ func parseVLESS(u *url.URL, tag string) (*model.ProxyNode, error) {
 
 	q := u.Query()
 	node := &model.ProxyNode{
-		Type:        model.ProtoVLESS,
-		Tag:         tag,
-		UUID:        uuid,
-		Server:      u.Hostname(),
-		Port:        port,
-		Security:    firstNonEmpty(q.Get("security"), model.SecurityNone),
-		Flow:        q.Get("flow"),
-		ServerName:  q.Get("sni"),
-		Fingerprint: q.Get("fp"),
-		PublicKey:   q.Get("pbk"),
-		ShortID:     q.Get("sid"),
-		SpiderX:     q.Get("spx"),
-		Insecure:    parseBoolParam(q, "allowInsecure", "insecure", "allow_insecure"),
-		ALPN:        splitCSV(q.Get("alpn")),
+		Type:      model.ProtoVLESS,
+		Tag:       tag,
+		UUID:      uuid,
+		Server:    u.Hostname(),
+		Port:      port,
+		Flow:      q.Get("flow"),
+		PublicKey: q.Get("pbk"),
+		ShortID:   q.Get("sid"),
+		SpiderX:   q.Get("spx"),
 	}
+	applyURITLS(node, q, firstNonEmpty(q.Get("security"), model.SecurityNone), false)
 	parseTransportFromQuery(node, q)
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("VLESS-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "VLESS")
 	return node, nil
 }
 
@@ -312,22 +301,16 @@ func parseTrojan(u *url.URL, tag string) (*model.ProxyNode, error) {
 
 	q := u.Query()
 	node := &model.ProxyNode{
-		Type:        model.ProtoTrojan,
-		Tag:         tag,
-		Password:    password,
-		Server:      u.Hostname(),
-		Port:        port,
-		Security:    firstNonEmpty(q.Get("security"), model.SecurityTLS),
-		ServerName:  firstNonEmpty(q.Get("sni"), q.Get("peer")),
-		Fingerprint: q.Get("fp"),
-		Insecure:    parseBoolParam(q, "allowInsecure", "insecure", "allow_insecure"),
-		ALPN:        splitCSV(q.Get("alpn")),
+		Type:     model.ProtoTrojan,
+		Tag:      tag,
+		Password: password,
+		Server:   u.Hostname(),
+		Port:     port,
 	}
+	applyURITLS(node, q, firstNonEmpty(q.Get("security"), model.SecurityTLS), true)
 	parseTransportFromQuery(node, q)
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("Trojan-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "Trojan")
 	return node, nil
 }
 
@@ -346,22 +329,16 @@ func parseAnyTLS(u *url.URL, tag string) (*model.ProxyNode, error) {
 
 	q := u.Query()
 	node := &model.ProxyNode{
-		Type:        model.ProtoAnyTLS,
-		Tag:         tag,
-		Password:    password,
-		Server:      u.Hostname(),
-		Port:        port,
-		Network:     model.TransportTCP,
-		Security:    model.SecurityTLS,
-		ServerName:  firstNonEmpty(q.Get("sni"), q.Get("peer")),
-		Fingerprint: q.Get("fp"),
-		ALPN:        splitCSV(q.Get("alpn")),
-		Insecure:    parseBoolParam(q, "insecure", "allowInsecure", "allow-insecure", "allow_insecure"),
+		Type:     model.ProtoAnyTLS,
+		Tag:      tag,
+		Password: password,
+		Server:   u.Hostname(),
+		Port:     port,
+		Network:  model.TransportTCP,
 	}
+	applyURITLS(node, q, model.SecurityTLS, true, "allow-insecure")
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("AnyTLS-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "AnyTLS")
 	return node, nil
 }
 
@@ -393,24 +370,20 @@ func parseHysteria2(u *url.URL, tag string) (*model.ProxyNode, error) {
 		Password:    password,
 		Server:      u.Hostname(),
 		Port:        port,
-		Security:    model.SecurityTLS,
-		ServerName:  q.Get("sni"),
-		Insecure:    parseBoolParam(q, "insecure", "allowInsecure", "allow_insecure"),
-		ALPN:        splitCSV(q.Get("alpn")),
 		Ports:       ports,
 		HopInterval: firstNonEmpty(q.Get("hop-interval"), q.Get("hop_interval")),
 		UpMbps:      model.ParseBandwidthMbps(firstNonEmpty(q.Get("upmbps"), q.Get("up"))),
 		DownMbps:    model.ParseBandwidthMbps(firstNonEmpty(q.Get("downmbps"), q.Get("down"))),
 	}
+	applyURITLS(node, q, model.SecurityTLS, false)
+	node.Fingerprint = ""
 
 	if obfs := q.Get("obfs"); obfs != "" && obfs != "none" {
 		node.ObfsType = obfs
 		node.ObfsPass = q.Get("obfs-password")
 	}
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("Hy2-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "Hy2")
 	return node, nil
 }
 
@@ -432,19 +405,15 @@ func parseTUIC(u *url.URL, tag string) (*model.ProxyNode, error) {
 		Port:              port,
 		UUID:              uuid,
 		Password:          pass,
-		Security:          model.SecurityTLS,
-		ServerName:        q.Get("sni"),
-		ALPN:              splitCSV(q.Get("alpn")),
-		Insecure:          parseBoolParam(q, "allow_insecure", "allowInsecure", "insecure", "skip_cert_verify", "skip-cert-verify"),
 		DisableSNI:        parseBoolParam(q, "disable_sni", "disable-sni"),
 		CongestionControl: firstNonEmpty(q.Get("congestion_control"), q.Get("congestion-control")),
 		UDPRelayMode:      firstNonEmpty(q.Get("udp_relay_mode"), q.Get("udp-relay-mode")),
 		ZeroRTTHandshake:  parseBoolParam(q, "reduce_rtt", "reduce-rtt", "zero_rtt_handshake", "zero_rtt"),
 	}
+	applyURITLS(node, q, model.SecurityTLS, false, "skip_cert_verify", "skip-cert-verify")
+	node.Fingerprint = ""
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("TUIC-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "TUIC")
 	return node, nil
 }
 
@@ -511,12 +480,7 @@ func parseVMess(raw, tag string) (*model.ProxyNode, error) {
 	case model.TransportGRPC:
 		node.ServiceName = v.Path
 	case model.TransportWS:
-		cleanPath, ed, edHeader := model.ParseWSPathEarlyData(v.Path)
-		node.Path = cleanPath
-		if ed > 0 {
-			node.MaxEarlyData = ed
-			node.EarlyDataHeader = edHeader
-		}
+		applyWSEarlyData(node, v.Path)
 	default:
 		node.Path = v.Path
 	}
@@ -528,19 +492,6 @@ func parseVMess(raw, tag string) (*model.ProxyNode, error) {
 	}
 
 	return node, nil
-}
-
-func parseAnyInt(raw any) int {
-	switch val := raw.(type) {
-	case float64:
-		return int(val)
-	case int:
-		return val
-	case string:
-		n, _ := strconv.Atoi(strings.TrimSpace(val))
-		return n
-	}
-	return 0
 }
 
 func parseWireGuard(u *url.URL, tag string) (*model.ProxyNode, error) {
@@ -580,45 +531,6 @@ func parseWireGuard(u *url.URL, tag string) (*model.ProxyNode, error) {
 		node.Reserved = parseWireGuardReserved(res)
 	}
 
-	if node.Tag == "" {
-		node.Tag = fmt.Sprintf("WG-%s:%d", node.Server, node.Port)
-	}
+	defaultNodeTag(node, "WG")
 	return node, nil
-}
-
-func parseWireGuardReserved(raw string) []uint8 {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	if strings.Contains(raw, ",") {
-		parts := strings.Split(raw, ",")
-		out := make([]uint8, 0, len(parts))
-		for _, p := range parts {
-			n, err := strconv.Atoi(strings.TrimSpace(p))
-			if err != nil || n < 0 || n > 255 {
-				return nil
-			}
-			out = append(out, uint8(n))
-		}
-		return out
-	}
-	if b, err := decodeBase64Safe(raw); err == nil && len(b) == 3 {
-		return []uint8(b)
-	}
-	return nil
-}
-
-func decodeBase64Safe(s string) ([]byte, error) {
-	s = strings.TrimSpace(s)
-	if b, err := base64.StdEncoding.DecodeString(s); err == nil {
-		return b, nil
-	}
-	if b, err := base64.RawStdEncoding.DecodeString(s); err == nil {
-		return b, nil
-	}
-	if b, err := base64.URLEncoding.DecodeString(s); err == nil {
-		return b, nil
-	}
-	return base64.RawURLEncoding.DecodeString(s)
 }

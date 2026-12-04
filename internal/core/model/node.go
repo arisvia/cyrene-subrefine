@@ -100,9 +100,8 @@ type ProxyNode struct {
 	Reserved     []uint8  `json:"reserved,omitempty"`
 
 	// Common / metadata
-	UDP    *bool             `json:"udp,omitempty"`
-	Detour string            `json:"detour,omitempty"`
-	Extra  map[string]string `json:"extra,omitempty"`
+	UDP    *bool  `json:"udp,omitempty"`
+	Detour string `json:"detour,omitempty"`
 }
 
 // HeaderHost returns Host, falling back to any case-insensitive "Host" header.
@@ -206,12 +205,6 @@ func (n *ProxyNode) Clone() *ProxyNode {
 		cpy.PluginOpts = make(map[string]string, len(n.PluginOpts))
 		for k, v := range n.PluginOpts {
 			cpy.PluginOpts[k] = v
-		}
-	}
-	if len(n.Extra) > 0 {
-		cpy.Extra = make(map[string]string, len(n.Extra))
-		for k, v := range n.Extra {
-			cpy.Extra[k] = v
 		}
 	}
 	return &cpy

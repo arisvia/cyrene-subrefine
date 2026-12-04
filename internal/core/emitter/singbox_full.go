@@ -26,8 +26,9 @@ import (
 // SingboxTemplate is a parsed, validated full-config template. The raw bytes
 // are re-decoded per render so a template is never mutated by delivery.
 type SingboxTemplate struct {
-	raw     []byte
-	regexes markerRegexes
+	raw      []byte
+	regexes  markerRegexes
+	inbounds []string
 }
 
 // LoadSingboxTemplate parses and validates a template: it must be a JSON
@@ -66,17 +67,14 @@ func LoadSingboxTemplate(data []byte) (*SingboxTemplate, error) {
 		return nil, fmt.Errorf(`sing-box template needs exactly one {"type":"direct","tag":"%s"} injection outbound (legacy "%s" also accepted), found %d`, canonicalMarkerPrefix, markerPrefix, injections)
 	}
 
-	return &SingboxTemplate{raw: data, regexes: regexes}, nil
+	return &SingboxTemplate{
+		raw:      data,
+		regexes:  regexes,
+		inbounds: extractSingboxInbounds(doc),
+	}, nil
 }
 
-// InboundOptions reports which managed inbound kinds (mixed/tun/tproxy) this
-// template actually declares, so the console only offers switches that mean
-// something for this template.
-func (t *SingboxTemplate) InboundOptions() []string {
-	var doc map[string]any
-	if err := json.Unmarshal(t.raw, &doc); err != nil {
-		return nil
-	}
+func extractSingboxInbounds(doc map[string]any) []string {
 	var found []string
 	if ins, ok := doc["inbounds"].([]any); ok {
 		for _, in := range ins {
@@ -90,6 +88,13 @@ func (t *SingboxTemplate) InboundOptions() []string {
 	return sortOptions(found)
 }
 
+// InboundOptions reports which managed inbound kinds (mixed/tun/tproxy) this
+// template actually declares, so the console only offers switches that mean
+// something for this template.
+func (t *SingboxTemplate) InboundOptions() []string {
+	return append([]string(nil), t.inbounds...)
+}
+
 // Render splices the deliverable node outbounds into a fresh copy of the
 // template, keeps only the inbounds the selected options enable, and applies
 // the IPv6 posture. Nodes the sing-box target cannot express (WireGuard, see
@@ -101,10 +106,6 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 		return nil, fmt.Errorf("sing-box template re-parse: %w", err)
 	}
 
-	var (
-		nodeOutbounds []any
-		nodeTags      []string
-	)
 	list, _ := doc["outbounds"].([]any)
 	used := map[string]int{}
 	directTag := ""
@@ -119,19 +120,9 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 			}
 		}
 	}
-	for _, n := range nodes {
-		if n == nil || n.Type == model.ProtoWireGuard {
-			continue
-		}
-		cpy := n.Clone()
-		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
-		ob, err := ToSingboxOutbound(cpy)
-		if err != nil || ob == nil {
-			continue
-		}
-		nodeOutbounds = append(nodeOutbounds, ob)
-		nodeTags = append(nodeTags, cpy.Tag)
-	}
+	nodeOutbounds, nodeTags := collectTaggedNodes(nodes, used, func(n *model.ProxyNode) bool {
+		return n.Type == model.ProtoWireGuard
+	}, ToSingboxOutbound)
 	if len(nodeOutbounds) == 0 {
 		return nil, ErrNoDeliverableNodes
 	}

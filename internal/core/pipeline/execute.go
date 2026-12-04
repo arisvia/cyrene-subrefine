@@ -63,7 +63,7 @@ func Execute(nodes []*model.ProxyNode, steps []storage.PipelineStep) ([]*model.P
 		inCount := len(current)
 		switch step.Type {
 		case "rename":
-			current = RegexRename(current, step.Pattern, step.Repl)
+			renameInPlace(current, step.Pattern, step.Repl)
 
 		case "filter":
 			keep := buildFilterPredicate(FilterOptions{
@@ -140,7 +140,7 @@ func Execute(nodes []*model.ProxyNode, steps []storage.PipelineStep) ([]*model.P
 			)
 
 		case "decorate":
-			current = Decorate(current, DecoratorOptions{
+			decorateInPlace(current, DecoratorOptions{
 				Fingerprint: step.Fingerprint,
 				Detour:      step.Detour,
 				Insecure:    step.Insecure,
@@ -148,7 +148,7 @@ func Execute(nodes []*model.ProxyNode, steps []storage.PipelineStep) ([]*model.P
 			})
 
 		case "flag":
-			current = Flag(current, step.FlagMode)
+			flagInPlace(current, step.FlagMode)
 		}
 
 		outCount := len(current)

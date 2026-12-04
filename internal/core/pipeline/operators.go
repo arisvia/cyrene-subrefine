@@ -22,11 +22,27 @@ func RegexRename(nodes []*model.ProxyNode, pattern, repl string) []*model.ProxyN
 	}
 	out := make([]*model.ProxyNode, len(nodes))
 	for i, n := range nodes {
-		cpy := n.Clone()
-		cpy.Tag = strings.TrimSpace(re.ReplaceAllString(cpy.Tag, repl))
-		out[i] = cpy
+		out[i] = n.Clone()
 	}
+	renameCompiledInPlace(out, re, repl)
 	return out
+}
+
+func renameInPlace(nodes []*model.ProxyNode, pattern, repl string) {
+	if pattern == "" {
+		return
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return
+	}
+	renameCompiledInPlace(nodes, re, repl)
+}
+
+func renameCompiledInPlace(nodes []*model.ProxyNode, re *regexp.Regexp, repl string) {
+	for _, n := range nodes {
+		n.Tag = strings.TrimSpace(re.ReplaceAllString(n.Tag, repl))
+	}
 }
 
 // FilterOptions configures node retention across tag regex, protocol allow-list,
@@ -314,22 +330,26 @@ type DecoratorOptions struct {
 func Decorate(nodes []*model.ProxyNode, opts DecoratorOptions) []*model.ProxyNode {
 	out := make([]*model.ProxyNode, len(nodes))
 	for i, n := range nodes {
-		cpy := n.Clone()
+		out[i] = n.Clone()
+	}
+	decorateInPlace(out, opts)
+	return out
+}
+
+func decorateInPlace(nodes []*model.ProxyNode, opts DecoratorOptions) {
+	for _, n := range nodes {
 		if opts.Fingerprint != "" {
-			cpy.Fingerprint = opts.Fingerprint
+			n.Fingerprint = opts.Fingerprint
 		}
 		if opts.Detour != "" {
-			cpy.Detour = opts.Detour
+			n.Detour = opts.Detour
 		}
 		if opts.Insecure != nil {
-			b := *opts.Insecure
-			cpy.Insecure = b
+			n.Insecure = *opts.Insecure
 		}
 		if opts.UDP != nil {
 			u := *opts.UDP
-			cpy.UDP = &u
+			n.UDP = &u
 		}
-		out[i] = cpy
 	}
-	return out
 }

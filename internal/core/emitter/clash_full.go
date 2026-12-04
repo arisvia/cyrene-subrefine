@@ -24,8 +24,9 @@ import (
 // Unlike sing-box, WireGuard nodes are kept (mihomo has a wireguard proxy
 // type), so clash full delivery carries the complete node set.
 type ClashFullTemplate struct {
-	raw     []byte
-	regexes markerRegexes
+	raw      []byte
+	regexes  markerRegexes
+	inbounds []string
 }
 
 // LoadClashFullTemplate parses and validates a clash template.
@@ -69,16 +70,14 @@ func LoadClashFullTemplate(data []byte) (*ClashFullTemplate, error) {
 		return nil, fmt.Errorf(`clash template needs exactly one {name: "%s"} injection proxy (legacy "%s" also accepted), found %d`, canonicalMarkerPrefix, markerPrefix, injections)
 	}
 
-	return &ClashFullTemplate{raw: data, regexes: regexes}, nil
+	return &ClashFullTemplate{
+		raw:      data,
+		regexes:  regexes,
+		inbounds: extractClashInbounds(doc),
+	}, nil
 }
 
-// InboundOptions reports which managed listener kinds (mixed/tun/tproxy) this
-// clash template declares, by presence of their top-level keys.
-func (t *ClashFullTemplate) InboundOptions() []string {
-	var doc map[string]any
-	if err := yaml.Unmarshal(t.raw, &doc); err != nil {
-		return nil
-	}
+func extractClashInbounds(doc map[string]any) []string {
 	var found []string
 	for opt, keys := range clashKeyForOption {
 		for _, k := range keys {
@@ -91,6 +90,12 @@ func (t *ClashFullTemplate) InboundOptions() []string {
 	return sortOptions(found)
 }
 
+// InboundOptions reports which managed listener kinds (mixed/tun/tproxy) this
+// clash template declares, by presence of their top-level keys.
+func (t *ClashFullTemplate) InboundOptions() []string {
+	return append([]string(nil), t.inbounds...)
+}
+
 // Render splices the node proxies into a fresh copy of the template, keeps
 // only the option-enabled listener keys, and applies the IPv6 posture.
 func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]byte, error) {
@@ -99,10 +104,6 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 		return nil, fmt.Errorf("clash template re-parse: %w", err)
 	}
 
-	var (
-		nodeProxies []any
-		nodeNames   []string
-	)
 	list, _ := doc["proxies"].([]any)
 	used := map[string]int{}
 	for _, p := range list {
@@ -112,19 +113,7 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 			}
 		}
 	}
-	for _, n := range nodes {
-		if n == nil {
-			continue
-		}
-		cpy := n.Clone()
-		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
-		p, err := ToClashProxy(cpy)
-		if err != nil || p == nil {
-			continue
-		}
-		nodeProxies = append(nodeProxies, p)
-		nodeNames = append(nodeNames, cpy.Tag)
-	}
+	nodeProxies, nodeNames := collectTaggedNodes(nodes, used, nil, ToClashProxy)
 	if len(nodeProxies) == 0 {
 		return nil, ErrNoDeliverableNodes
 	}

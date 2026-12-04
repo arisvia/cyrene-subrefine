@@ -1,5 +1,10 @@
 package model
 
+import (
+	"net/url"
+	"strings"
+)
+
 // SubscriptionInfo carries the account metadata an airport reports next to
 // its node list (the sublink `subscription-userinfo` / `profile-update-interval`
 // response headers). It is captured from every upstream at fetch time and
@@ -54,4 +59,55 @@ func MergeSubscriptionInfos(list []*SubscriptionInfo) *SubscriptionInfo {
 		return nil
 	}
 	return out
+}
+
+const backupRedactedQuery = "__cyrene_redacted__=1"
+
+// RedactSource strips inline credentials, query tokens, fragments, and HTTP
+// basic auth from a source string. When backupStyle is true it emits stable
+// sentinel placeholders that backup restore checks via HasRedactedSource.
+func RedactSource(src string, backupStyle bool) string {
+	trimmed := strings.TrimSpace(src)
+	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
+		if scheme, _, ok := strings.Cut(trimmed, "://"); ok && len(scheme) > 0 && len(scheme) <= 16 && !strings.ContainsAny(scheme, " \t\r\n") {
+			if backupStyle {
+				return scheme + "://<redacted>"
+			}
+			return scheme + "://…"
+		}
+		if backupStyle {
+			return "<inline-redacted>"
+		}
+		return "<inline>"
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "<invalid-url>"
+	}
+	if u.User != nil {
+		if backupStyle {
+			u.User = url.User("redacted")
+		} else {
+			u.User = url.User("x")
+		}
+	}
+	if u.RawQuery != "" {
+		if backupStyle {
+			u.RawQuery = backupRedactedQuery
+		} else {
+			u.RawQuery = "…"
+		}
+	}
+	u.Fragment = ""
+	return u.String()
+}
+
+// HasRedactedSource reports whether any source entry carries a redacted backup marker.
+func HasRedactedSource(list []string) bool {
+	for _, s := range list {
+		if strings.Contains(s, "://<redacted>") || s == "<inline-redacted>" || strings.Contains(s, backupRedactedQuery) {
+			return true
+		}
+	}
+	return false
 }

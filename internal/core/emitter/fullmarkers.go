@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 )
 
 // Shared marker machinery for full-config templates (sing-box and clash).
@@ -178,4 +180,30 @@ func hasMarker(data []byte) bool {
 		}
 	}
 	return false
+}
+
+// collectTaggedNodes converts deliverable nodes with unique tags without deep-cloning
+// nested maps or slices, since emitters treat node fields read-only except Tag.
+func collectTaggedNodes(
+	nodes []*model.ProxyNode,
+	used map[string]int,
+	skip func(*model.ProxyNode) bool,
+	convert func(*model.ProxyNode) (map[string]any, error),
+) ([]any, []string) {
+	entries := make([]any, 0, len(nodes))
+	tags := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		if n == nil || (skip != nil && skip(n)) {
+			continue
+		}
+		cpy := *n
+		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
+		item, err := convert(&cpy)
+		if err != nil || item == nil {
+			continue
+		}
+		entries = append(entries, item)
+		tags = append(tags, cpy.Tag)
+	}
+	return entries, tags
 }

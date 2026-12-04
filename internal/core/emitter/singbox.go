@@ -250,18 +250,9 @@ func SingboxSkipped(nodes []*model.ProxyNode) []string {
 // Nodes the target cannot express (WireGuard since sing-box 1.13.0) are left
 // out; callers announce that through SingboxSkipped.
 func ToSingboxJSON(nodes []*model.ProxyNode) ([]byte, error) {
-	outbounds := make([]map[string]any, 0, len(nodes))
-	used := map[string]int{}
-	for _, n := range nodes {
-		if n == nil || n.Type == model.ProtoWireGuard {
-			continue
-		}
-		cpy := n.Clone()
-		cpy.Tag = ensureUniqueTag(used, cpy.Tag)
-		if ob, err := ToSingboxOutbound(cpy); err == nil && ob != nil {
-			outbounds = append(outbounds, ob)
-		}
-	}
+	outbounds, _ := collectTaggedNodes(nodes, map[string]int{}, func(n *model.ProxyNode) bool {
+		return n.Type == model.ProtoWireGuard
+	}, ToSingboxOutbound)
 
 	doc := map[string]any{
 		"outbounds": outbounds,
