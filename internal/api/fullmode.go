@@ -56,8 +56,13 @@ func fullOptionsFor(tmplInbounds []string, sel []string, ipv6 *bool) emitter.Ful
 
 // handleAdminTemplates reports, per family, whether a full-config template is
 // loaded and which inbound kinds it declares, so the console can render the
-// right switches. Empty means the feature is off.
+// right switches and reload status.
 func (s *Server) handleAdminTemplates(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if tm, ok := s.templates.(TemplateManager); ok {
+		json.NewEncoder(w).Encode(tm.Inspect())
+		return
+	}
 	sb := emitter.FamilyOptions{Inbounds: []string{}}
 	cl := emitter.FamilyOptions{Inbounds: []string{}}
 	if s.templates != nil {
@@ -70,6 +75,23 @@ func (s *Server) handleAdminTemplates(w http.ResponseWriter, r *http.Request) {
 		}
 		sb, cl = a, b
 	}
+	json.NewEncoder(w).Encode(map[string]any{
+		"dir_configured": false,
+		"singbox":        sb,
+		"clash":          cl,
+	})
+}
+
+func (s *Server) handleAdminReloadTemplates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"singbox": sb, "clash": cl})
+	tm, ok := s.templates.(TemplateManager)
+	if !ok {
+		writeJSONError(w, http.StatusBadRequest, "template hot-reload is unavailable")
+		return
+	}
+	if err := tm.Reload(); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	json.NewEncoder(w).Encode(tm.Inspect())
 }

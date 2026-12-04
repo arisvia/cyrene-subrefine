@@ -53,6 +53,26 @@ type TemplateRegistry interface {
 	Options() (singbox, clash emitter.FamilyOptions)
 }
 
+// Optional capability interfaces implemented by the real service/storage types
+// so unit-test mocks stay minimal while production wires full console features.
+type CompareManager interface {
+	Compare(id string) *pipeline.CompareResult
+}
+
+type BulkInvalidator interface {
+	InvalidateAll()
+}
+
+type TemplateManager interface {
+	Inspect() service.TemplateInspection
+	Reload() error
+}
+
+type BackupStore interface {
+	ExportSnapshot() ([]*storage.DeliveryKey, []*storage.Subscription)
+	RestoreSnapshot(keys []*storage.DeliveryKey, subs []*storage.Subscription, mode string) (storage.RestoreReport, error)
+}
+
 // Target formats
 const (
 	TargetSingbox = "sing-box"
@@ -97,6 +117,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /s/{id}", s.handleSubscribe)
 	s.mux.HandleFunc("GET /api/admin/info", s.adminAuthMiddleware(s.handleAdminInfo))
 	s.mux.HandleFunc("GET /api/admin/templates", s.adminAuthMiddleware(s.handleAdminTemplates))
+	s.mux.HandleFunc("POST /api/admin/templates/reload", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminReloadTemplates)))
+	s.mux.HandleFunc("GET /api/admin/backup", s.adminAuthMiddleware(s.handleAdminExportBackup))
+	s.mux.HandleFunc("POST /api/admin/restore", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminRestoreBackup)))
 	s.mux.HandleFunc("GET /api/admin/keys", s.adminAuthMiddleware(s.handleAdminListKeys))
 	s.mux.HandleFunc("POST /api/admin/keys", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminCreateKey)))
 	s.mux.HandleFunc("PUT /api/admin/keys/{id}", s.adminAuthMiddleware(s.mutationGuard(s.handleAdminUpdateKey)))
@@ -193,6 +216,10 @@ func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Requ
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if len(sub.Sources) > 0 && len(storage.ActiveSources(&sub)) == 0 {
+		writeJSONError(w, http.StatusBadRequest, "at least one active source is required")
+		return
+	}
 	if err := s.storage.Save(&sub); err != nil {
 		// A stale key reference means the console (or a hand-edit) named a
 		// delivery key that does not exist; that is operator error, not 500.
@@ -286,8 +313,12 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 	}
 
 	info, sources, _ := s.subManager.UserInfo(id)
+	var compare *pipeline.CompareResult
+	if cm, ok := s.subManager.(CompareManager); ok {
+		compare = cm.Compare(id)
+	}
 
-	json.NewEncoder(w).Encode(map[string]any{
+	payload := map[string]any{
 		"id":       id,
 		"count":    len(nodes),
 		"nodes":    nodes,
@@ -295,7 +326,11 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 		"ids":      ids,
 		"userinfo": info,
 		"sources":  sources,
-	})
+	}
+	if compare != nil {
+		payload["compare"] = compare
+	}
+	json.NewEncoder(w).Encode(payload)
 }
 
 // DetectTarget negotiates the target format based on query parameter 'target' or client User-Agent.
