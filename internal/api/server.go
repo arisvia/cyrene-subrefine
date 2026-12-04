@@ -1,13 +1,8 @@
 package api
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/arisvia/cyrene-subrefine/internal/auth"
 	"github.com/arisvia/cyrene-subrefine/internal/config"
@@ -57,6 +52,10 @@ type TemplateRegistry interface {
 // so unit-test mocks stay minimal while production wires full console features.
 type CompareManager interface {
 	Compare(id string) *pipeline.CompareResult
+}
+
+type MetaCacheManager interface {
+	CachedMeta(id string) (*model.SubscriptionInfo, []*model.SourceInfo, *pipeline.CompareResult)
 }
 
 type BulkInvalidator interface {
@@ -170,6 +169,21 @@ func (s *Server) mutationGuard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) subscriptionMeta(id string) (*model.SubscriptionInfo, []*model.SourceInfo, *pipeline.CompareResult) {
+	if s.subManager == nil {
+		return nil, nil, nil
+	}
+	if mc, ok := s.subManager.(MetaCacheManager); ok {
+		return mc.CachedMeta(id)
+	}
+	info, sources, _ := s.subManager.UserInfo(id)
+	var compare *pipeline.CompareResult
+	if cm, ok := s.subManager.(CompareManager); ok {
+		compare = cm.Compare(id)
+	}
+	return info, sources, compare
+}
+
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -177,8 +191,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminInfo(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSONPayload(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"version": Version,
 		"name":    "cyrene-subrefine",
@@ -186,14 +199,13 @@ func (s *Server) handleAdminInfo(w http.ResponseWriter, r *http.Request) {
 		"port":    s.cfg.Port,
 	})
 }
+
 func (s *Server) handleAdminListSubscriptions(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
 	if s.storage == nil {
-		json.NewEncoder(w).Encode([]any{})
+		writeJSONPayload(w, http.StatusOK, []any{})
 		return
 	}
-	subs := s.storage.List()
-	json.NewEncoder(w).Encode(subs)
+	writeJSONPayload(w, http.StatusOK, s.storage.List())
 }
 
 func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Request) {
@@ -206,40 +218,15 @@ func (s *Server) handleAdminSaveSubscription(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, 2<<20, &sub) {
 		return
 	}
-	// Reject configuration that delivery would otherwise ignore, so a typo in
-	// the console cannot turn into a subscription that leaks hidden nodes.
-	if err := storage.ValidateID(sub.ID); err != nil {
+	if err := validateSubscriptionInput(&sub); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := pipeline.ValidateSteps(sub.Pipeline); err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if len(sub.Sources) > 0 && len(storage.ActiveSources(&sub)) == 0 {
-		writeJSONError(w, http.StatusBadRequest, "at least one active source is required")
 		return
 	}
 	if err := s.storage.Save(&sub); err != nil {
-		// A stale key reference means the console (or a hand-edit) named a
-		// delivery key that does not exist; that is operator error, not 500.
-		if errors.Is(err, storage.ErrUnknownKey) {
-			writeJSONError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSONError(w, http.StatusInternalServerError, "save failed: "+err.Error())
+		writeStorageError(w, "save failed", err)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]any{"status": "ok", "sub": sub})
-}
-
-// writeJSONError reports a failure with a correctly escaped message, since
-// validation errors quote the operator's own input.
-func writeJSONError(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": message})
+	writeJSONPayload(w, http.StatusOK, map[string]any{"status": "ok", "sub": sub})
 }
 
 func (s *Server) handleAdminDeleteSubscription(w http.ResponseWriter, r *http.Request) {
@@ -257,18 +244,13 @@ func (s *Server) handleAdminDeleteSubscription(w http.ResponseWriter, r *http.Re
 		if s.subManager != nil {
 			s.subManager.Invalidate(id)
 		}
-		if errors.Is(err, storage.ErrNotFound) {
-			writeJSONError(w, http.StatusNotFound, "not found")
-			return
-		}
-		writeJSONError(w, http.StatusInternalServerError, "delete failed: "+err.Error())
+		writeStorageError(w, "delete failed", err)
 		return
 	}
 	if s.subManager != nil {
 		s.subManager.Invalidate(id)
 	}
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+	writeJSONPayload(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 
 func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request) {
@@ -312,11 +294,7 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 		ids[i] = n.Identity()
 	}
 
-	info, sources, _ := s.subManager.UserInfo(id)
-	var compare *pipeline.CompareResult
-	if cm, ok := s.subManager.(CompareManager); ok {
-		compare = cm.Compare(id)
-	}
+	info, sources, compare := s.subscriptionMeta(id)
 
 	payload := map[string]any{
 		"id":       id,
@@ -330,181 +308,5 @@ func (s *Server) handleAdminPreviewNodes(w http.ResponseWriter, r *http.Request)
 	if compare != nil {
 		payload["compare"] = compare
 	}
-	json.NewEncoder(w).Encode(payload)
-}
-
-// DetectTarget negotiates the target format based on query parameter 'target' or client User-Agent.
-func DetectTarget(r *http.Request) string {
-	qTarget := strings.ToLower(r.URL.Query().Get("target"))
-	switch qTarget {
-	case "sing-box", "singbox", "sb":
-		return TargetSingbox
-	case "clash", "clash.meta", "mihomo":
-		return TargetClash
-	case "uri", "base64", "v2ray":
-		return TargetURI
-	}
-
-	ua := strings.ToLower(r.Header.Get("User-Agent"))
-	if strings.Contains(ua, "sing-box") ||
-		strings.Contains(ua, "nekobox") ||
-		strings.Contains(ua, "nekoray") ||
-		strings.Contains(ua, "hiddify") ||
-		strings.Contains(ua, "karing") ||
-		strings.HasPrefix(ua, "sfa/") ||
-		strings.HasPrefix(ua, "sfi/") ||
-		strings.HasPrefix(ua, "sfm/") ||
-		strings.HasPrefix(ua, "sft/") {
-		return TargetSingbox
-	}
-	if strings.Contains(ua, "clash") ||
-		strings.Contains(ua, "mihomo") ||
-		strings.Contains(ua, "stash") ||
-		strings.Contains(ua, "flclash") ||
-		strings.Contains(ua, "metacubex") {
-		return TargetClash
-	}
-
-	// Default fallback to standard base64 URI list
-	return TargetURI
-}
-
-func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
-	// The delivery URL carries the token and the body carries node credentials.
-	w.Header().Set("Cache-Control", "no-store")
-	subID := r.PathValue("id")
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		// Allow token passed in Authorization: Bearer <token>
-		if parts := strings.SplitN(r.Header.Get("Authorization"), " ", 2); len(parts) == 2 {
-			token = parts[1]
-		}
-	}
-
-	_, ref, nodes, err := s.subManager.Resolve(subID, token)
-	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrUnauthorized), errors.Is(err, service.ErrDisabled):
-			writeJSONError(w, http.StatusForbidden, "invalid subscription or token")
-		case errors.Is(err, service.ErrUpstream):
-			// Authenticated, but nothing could be fetched: say so instead of
-			// 403, which clients read as a revoked link, or an empty 200,
-			// which they would apply over a working config.
-			log.Printf("[cyrene-subrefine] %s: %v", subID, err)
-			writeJSONError(w, http.StatusBadGateway, "upstream sources unavailable")
-		default:
-			log.Printf("[cyrene-subrefine] %s: resolve failed: %v", subID, err)
-			writeJSONError(w, http.StatusInternalServerError, "subscription unavailable")
-		}
-		return
-	}
-	// Per-key blacklist: the shared upstream cache keeps the full set; only
-	// this delivery drops withheld nodes.
-	nodes = model.FilterDisabled(nodes, ref.Disabled)
-
-	// Re-emit the airport's account metadata so clients show expiry/traffic.
-	// Usage is account-level, so the merged view is served to every key.
-	if info, _, err := s.subManager.UserInfo(subID); err == nil && info != nil {
-		w.Header().Set("subscription-userinfo",
-			"upload="+strconv.FormatInt(info.Upload, 10)+
-				"; download="+strconv.FormatInt(info.Download, 10)+
-				"; total="+strconv.FormatInt(info.Total, 10)+
-				"; expire="+strconv.FormatInt(info.Expire, 10))
-		if info.UpdateInterval > 0 {
-			w.Header().Set("profile-update-interval", strconv.Itoa(info.UpdateInterval))
-		}
-	}
-
-	target := DetectTarget(r)
-
-	wantFull, inbounds, ipv6 := resolveFull(r)
-
-	switch target {
-	case TargetSingbox:
-		if skipped := emitter.SingboxSkipped(nodes); len(skipped) > 0 {
-			w.Header().Set("X-Cyrene-Subrefine-Skipped", "wireguard="+strconv.Itoa(len(skipped)))
-			log.Printf("[cyrene-subrefine] %s: sing-box target dropped %d wireguard node(s) (no wireguard outbound since sing-box 1.13); clash and uri targets still carry them", subID, len(skipped))
-		}
-		if wantFull {
-			var tmpl *emitter.SingboxTemplate
-			if s.templates != nil {
-				tmpl = s.templates.SingboxTemplate()
-			}
-			if tmpl == nil {
-				w.Header().Set("X-Cyrene-Subrefine-Full", "no-template")
-				log.Printf("[cyrene-subrefine] %s: sing-box full requested but no template loaded, serving fragment", subID)
-			} else {
-				data, err := tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
-				switch {
-				case err == nil:
-					w.Header().Set("X-Cyrene-Subrefine-Full", "singbox")
-					w.Header().Set("Content-Type", "application/json; charset=utf-8")
-					w.Write(data)
-					return
-				case errors.Is(err, emitter.ErrNoDeliverableNodes):
-					w.Header().Set("X-Cyrene-Subrefine-Full", "empty-nodes")
-					log.Printf("[cyrene-subrefine] %s: sing-box full has no deliverable nodes, serving fragment", subID)
-				default:
-					log.Printf("[cyrene-subrefine] %s: sing-box full render failed: %v", subID, err)
-					writeJSONError(w, http.StatusInternalServerError, "render sing-box full config failed")
-					return
-				}
-			}
-		}
-		data, err := emitter.ToSingboxJSON(nodes)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "generate singbox config failed")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Write(data)
-
-	case TargetClash:
-		if wantFull {
-			var tmpl *emitter.ClashFullTemplate
-			if s.templates != nil {
-				tmpl = s.templates.ClashTemplate()
-			}
-			if tmpl == nil {
-				w.Header().Set("X-Cyrene-Subrefine-Full", "no-template")
-				log.Printf("[cyrene-subrefine] %s: clash full requested but no template loaded, serving fragment", subID)
-			} else {
-				data, err := tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
-				switch {
-				case err == nil:
-					w.Header().Set("X-Cyrene-Subrefine-Full", "clash")
-					w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
-					w.Write(data)
-					return
-				case errors.Is(err, emitter.ErrNoDeliverableNodes):
-					w.Header().Set("X-Cyrene-Subrefine-Full", "empty-nodes")
-					log.Printf("[cyrene-subrefine] %s: clash full has no deliverable nodes, serving fragment", subID)
-				default:
-					log.Printf("[cyrene-subrefine] %s: clash full render failed: %v", subID, err)
-					writeJSONError(w, http.StatusInternalServerError, "render clash full config failed")
-					return
-				}
-			}
-		}
-		data, err := emitter.ToClashYAML(nodes)
-		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "generate clash config failed")
-			return
-		}
-		w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
-		w.Write(data)
-
-	default: // TargetURI (Base64)
-		var sb strings.Builder
-		for _, n := range nodes {
-			u, err := emitter.ToURI(n)
-			if err == nil {
-				sb.WriteString(u)
-				sb.WriteString("\n")
-			}
-		}
-		b64 := base64.StdEncoding.EncodeToString([]byte(sb.String()))
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte(b64))
-	}
+	writeJSONPayload(w, http.StatusOK, payload)
 }

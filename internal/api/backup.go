@@ -5,11 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
-	"github.com/arisvia/cyrene-subrefine/internal/core/pipeline"
+	"github.com/arisvia/cyrene-subrefine/internal/core/model"
 	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
 
@@ -108,20 +107,16 @@ func (s *Server) handleAdminRestoreBackup(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		if req.Backup.Redacted {
-			if prev := existingByID[sub.ID]; prev != nil && hasRedactedSource(sub.Sources) {
+			if prev := existingByID[sub.ID]; prev != nil && model.HasRedactedSource(sub.Sources) {
 				sub.Sources = prev.Sources
 				sub.DisabledSources = prev.DisabledSources
-			} else if hasRedactedSource(sub.Sources) {
+			} else if model.HasRedactedSource(sub.Sources) {
 				writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("subscription %q has redacted sources and does not exist locally", sub.ID))
 				return
 			}
 		}
-		if err := pipeline.ValidateSteps(sub.Pipeline); err != nil {
+		if err := validatePipelineAndSources(sub); err != nil {
 			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("subscription %q: %v", sub.ID, err))
-			return
-		}
-		if len(sub.Sources) > 0 && len(storage.ActiveSources(sub)) == 0 {
-			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("subscription %q: at least one active source is required", sub.ID))
 			return
 		}
 	}
@@ -144,22 +139,12 @@ func (s *Server) handleAdminRestoreBackup(w http.ResponseWriter, r *http.Request
 		bi.InvalidateAll()
 	}
 
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSONPayload(w, http.StatusOK, map[string]any{
 		"status":         "ok",
 		"keys":           report.Keys,
 		"subscriptions":  report.Subscriptions,
 		"preserved_keys": report.PreservedKeys,
 	})
-}
-
-func hasRedactedSource(list []string) bool {
-	for _, s := range list {
-		if strings.Contains(s, "://<redacted>") || s == "<inline-redacted>" || strings.Contains(s, "__cyrene_redacted__=1") {
-			return true
-		}
-	}
-	return false
 }
 
 func redactSourceList(list []string) []string {
@@ -168,29 +153,7 @@ func redactSourceList(list []string) []string {
 	}
 	out := make([]string, len(list))
 	for i, src := range list {
-		out[i] = redactBackupSource(src)
+		out[i] = model.RedactSource(src, true)
 	}
 	return out
-}
-
-func redactBackupSource(src string) string {
-	trimmed := strings.TrimSpace(src)
-	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-		if scheme, _, ok := strings.Cut(trimmed, "://"); ok && len(scheme) > 0 && len(scheme) <= 16 && !strings.ContainsAny(scheme, " \t\r\n") {
-			return scheme + "://<redacted>"
-		}
-		return "<inline-redacted>"
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return "<invalid-url>"
-	}
-	if u.User != nil {
-		u.User = url.User("redacted")
-	}
-	if u.RawQuery != "" {
-		u.RawQuery = "__cyrene_redacted__=1"
-	}
-	u.Fragment = ""
-	return u.String()
 }
