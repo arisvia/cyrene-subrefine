@@ -61,38 +61,5 @@ func (s *Store) SetAdminHash(hash string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWriteMode(s.adminPath(), data, 0o600)
-}
-
-// atomicWriteMode is atomicWrite with an explicit permission mode, for files
-// that must not inherit the default 0644 (credentials, key material).
-func atomicWriteMode(path string, data []byte, mode os.FileMode) error {
-	tmp := path + ".tmp"
-	// A leftover tmp from a crashed run may carry looser bits; WriteFile
-	// ignores its mode argument on an existing file, so unlink first and
-	// create fresh rather than writing new secrets through loose perms.
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	// Sync before rename: a power cut must not leave an empty admin.json
-	// (parse error → every auth path 500s until manual repair).
-	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicWrite(s.adminPath(), data)
 }

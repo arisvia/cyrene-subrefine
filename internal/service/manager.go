@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,12 +105,9 @@ func NewManager(store *storage.Store, f *fetcher.Fetcher, cacheTTL time.Duration
 // Callers that miss the cache wait on whoever else is already building the same
 // subscription instead of re-fetching every upstream source.
 func (m *Manager) GetSubscription(id string, token string) ([]*model.ProxyNode, error) {
-	sub, _, _, err := m.store.Authenticate(id, token)
+	sub, _, err := m.auth(id, token)
 	if err != nil {
-		return nil, translateAuth(err)
-	}
-	if !sub.Enabled {
-		return nil, ErrDisabled
+		return nil, err
 	}
 	return m.nodes(sub)
 }
@@ -243,6 +239,12 @@ func (m *Manager) InvalidateAll() {
 	m.cacheMu.Unlock()
 }
 
+func (m *Manager) epochOf(id string) uint64 {
+	m.flightMu.Lock()
+	defer m.flightMu.Unlock()
+	return m.epochs[id]
+}
+
 type sourceResult struct {
 	nodes    []*model.ProxyNode
 	info     *model.SubscriptionInfo
@@ -260,12 +262,9 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 		disabledSet[s] = true
 	}
 
-	results := make([]sourceResult, len(sub.Sources))
 	activeCount := 0
-	for i, src := range sub.Sources {
-		if disabledSet[src] {
-			results[i] = sourceResult{disabled: true}
-		} else {
+	for _, src := range sub.Sources {
+		if !disabledSet[src] {
 			activeCount++
 		}
 	}
@@ -273,13 +272,26 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 		return nil, fmt.Errorf("%w: no active sources", ErrUpstream)
 	}
 
+	results := m.fetchSourcesConcurrent(sub.Sources, disabledSet, sub.UserAgent)
+	collected, infos, sources, failCount := summarizeSources(sub.ID, sub.Sources, results)
+
+	failed := failCount == activeCount || (sub.StrictSources && failCount > 0)
+	merged := model.MergeSubscriptionInfos(infos)
+	processed, compare := pipeline.Execute(collected, sub.Pipeline)
+
+	return m.publishBuildResult(sub, fp, epoch, results, processed, merged, sources, compare, failed)
+}
+
+func (m *Manager) fetchSourcesConcurrent(sources []string, disabledSet map[string]bool, userAgent string) []sourceResult {
+	results := make([]sourceResult, len(sources))
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
 	sem := make(chan struct{}, maxConcurrentSourceFetches)
 	var wg sync.WaitGroup
-	for i, src := range sub.Sources {
-		if results[i].disabled {
+	for i, src := range sources {
+		if disabledSet[src] {
+			results[i] = sourceResult{disabled: true}
 			continue
 		}
 		wg.Add(1)
@@ -287,32 +299,36 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			nodes, info, err := m.fetchSource(ctx, rawSrc, sub.UserAgent)
+			nodes, info, err := m.fetchSource(ctx, rawSrc, userAgent)
 			results[idx] = sourceResult{nodes: nodes, info: info, err: err}
 		}(i, src)
 	}
 	wg.Wait()
+	return results
+}
 
-	var (
-		collected []*model.ProxyNode
-		infos     []*model.SubscriptionInfo
-		sources   []*model.SourceInfo
-		failCount int
-	)
-	for i, src := range sub.Sources {
+func summarizeSources(subID string, sources []string, results []sourceResult) (
+	collected []*model.ProxyNode,
+	infos []*model.SubscriptionInfo,
+	summaries []*model.SourceInfo,
+	failCount int,
+) {
+	summaries = make([]*model.SourceInfo, 0, len(sources))
+	for i, src := range sources {
 		res := results[i]
+		redacted := model.RedactSource(src, false)
 		if res.disabled {
-			sources = append(sources, &model.SourceInfo{
-				Source:   redactSource(src),
+			summaries = append(summaries, &model.SourceInfo{
+				Source:   redacted,
 				Disabled: true,
 			})
 			continue
 		}
 		if res.err != nil {
 			failCount++
-			log.Printf("[cyrene-subrefine] %s: fetch source failed (%s): %v", sub.ID, redactSource(src), res.err)
-			sources = append(sources, &model.SourceInfo{
-				Source: redactSource(src),
+			log.Printf("[cyrene-subrefine] %s: fetch source failed (%s): %v", subID, redacted, res.err)
+			summaries = append(summaries, &model.SourceInfo{
+				Source: redacted,
 				Error:  res.err.Error(),
 			})
 			continue
@@ -321,49 +337,55 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 			collected = append(collected, res.nodes...)
 		}
 		si := model.SourceInfo{
-			Source: redactSource(src),
+			Source: redacted,
 			Nodes:  len(res.nodes),
 		}
 		if res.info != nil {
 			infos = append(infos, res.info)
 			si.SubscriptionInfo = *res.info
 		}
-		sources = append(sources, &si)
+		summaries = append(summaries, &si)
 	}
+	return collected, infos, summaries, failCount
+}
 
-	failed := failCount == activeCount || (sub.StrictSources && failCount > 0)
-	merged := model.MergeSubscriptionInfos(infos)
-	processed, compare := pipeline.Execute(collected, sub.Pipeline)
-
+func (m *Manager) publishBuildResult(
+	sub *storage.Subscription,
+	fp string,
+	epoch uint64,
+	results []sourceResult,
+	processed []*model.ProxyNode,
+	merged *model.SubscriptionInfo,
+	sources []*model.SourceInfo,
+	compare *pipeline.CompareResult,
+	failed bool,
+) ([]*model.ProxyNode, error) {
 	now := time.Now()
 	staleGrace := max(m.ttl*12, time.Hour)
-	m.flightMu.Lock()
-	currentEpoch := m.epochs[sub.ID]
-	m.flightMu.Unlock()
+
+	// Read persisted definition before taking cacheMu so cacheMu never nests store.mu.
+	curSub, getErr := m.store.Get(sub.ID)
 
 	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+
 	prev := m.cache[sub.ID]
 	for key, it := range m.cache {
 		if time.Since(it.fetchedAt) > staleGrace {
 			delete(m.cache, key)
 		}
 	}
-	curSub, err := m.store.Get(sub.ID)
-	if err != nil {
+	if getErr != nil {
 		delete(m.cache, sub.ID)
-		m.cacheMu.Unlock()
 		return processed, nil
 	}
-	if currentEpoch != epoch || fingerprint(curSub) != fp {
-		m.cacheMu.Unlock()
+	if m.epochOf(sub.ID) != epoch || fingerprint(curSub) != fp {
 		if failed {
 			return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
 		}
 		return processed, nil
 	}
-
 	if failed && !(prev != nil && prev.def == fp && len(prev.nodes) > 0) {
-		m.cacheMu.Unlock()
 		return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
 	}
 
@@ -381,7 +403,6 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 			sources:   sources,
 			compare:   prev.compare,
 		}
-		m.cacheMu.Unlock()
 		return prev.nodes, nil
 	}
 
@@ -393,8 +414,6 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 		sources:   sources,
 		compare:   compare,
 	}
-	m.cacheMu.Unlock()
-
 	return processed, nil
 }
 
@@ -406,32 +425,9 @@ func describeFailures(sources []string, results []sourceResult) string {
 		if results[i].err == nil {
 			continue
 		}
-		parts = append(parts, redactSource(src)+": "+results[i].err.Error())
+		parts = append(parts, model.RedactSource(src, false)+": "+results[i].err.Error())
 	}
 	return strings.Join(parts, "; ")
-}
-
-func redactSource(src string) string {
-	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
-		// Never echo inline proxy URIs (which carry passwords/UUIDs) into logs
-		// or errors; show only the URI scheme when identifiable.
-		if scheme, _, ok := strings.Cut(src, "://"); ok && len(scheme) > 0 && len(scheme) <= 16 && !strings.ContainsAny(scheme, " \t\r\n") {
-			return scheme + "://…"
-		}
-		return "<inline>"
-	}
-	u, err := url.Parse(src)
-	if err != nil {
-		return "<invalid-url>"
-	}
-	if u.User != nil {
-		u.User = url.User("…")
-	}
-	if u.RawQuery != "" {
-		u.RawQuery = "…"
-	}
-	u.Fragment = ""
-	return u.String()
 }
 
 // UserInfo returns the merged account metadata and the per-source breakdown
@@ -445,10 +441,17 @@ func (m *Manager) UserInfo(id string) (*model.SubscriptionInfo, []*model.SourceI
 	if _, err := m.nodes(sub); err != nil {
 		return nil, nil, err
 	}
+	info, sources, _ := m.CachedMeta(id)
+	return info, sources, nil
+}
+
+// CachedMeta returns the latest cached account metadata, per-source breakdown,
+// and pipeline diff summary without re-entering the fetcher or storage.
+func (m *Manager) CachedMeta(id string) (*model.SubscriptionInfo, []*model.SourceInfo, *pipeline.CompareResult) {
 	m.cacheMu.RLock()
 	defer m.cacheMu.RUnlock()
 	if it, ok := m.cache[id]; ok {
-		return it.info, it.sources, nil
+		return it.info, it.sources, it.compare
 	}
 	return nil, nil, nil
 }
@@ -456,12 +459,8 @@ func (m *Manager) UserInfo(id string) (*model.SubscriptionInfo, []*model.SourceI
 // Compare returns the pipeline before/after comparison summary captured on
 // the latest build of subscription id, or nil when unavailable.
 func (m *Manager) Compare(id string) *pipeline.CompareResult {
-	m.cacheMu.RLock()
-	defer m.cacheMu.RUnlock()
-	if it, ok := m.cache[id]; ok {
-		return it.compare
-	}
-	return nil
+	_, _, cmp := m.CachedMeta(id)
+	return cmp
 }
 
 func (m *Manager) fetchSource(ctx context.Context, src, userAgent string) ([]*model.ProxyNode, *model.SubscriptionInfo, error) {
