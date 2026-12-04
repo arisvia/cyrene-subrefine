@@ -1,8 +1,20 @@
 import { createRoot, createSignal, type Accessor } from 'solid-js'
 import { api, apiPost, setOnUnauthorized, ApiError } from '@/lib/api'
+import type { I18nKey } from '@/i18n/types'
 import type { AdminInfo } from '@/types/domain'
 import { useSubscriptionsStore } from './subscriptions'
 import { useKeysStore } from './keys'
+
+export function authErrorKey(
+  err: string,
+  badKey: I18nKey,
+  fallbackKey: I18nKey = badKey,
+): I18nKey {
+  if (err === 'rateLimited') return 'login.tooManyAttempts'
+  if (err === 'network') return 'api.networkError'
+  if (err === 'bad') return badKey
+  return fallbackKey
+}
 
 export interface AuthStore {
   /** True once the server accepted the password-session cookie. */

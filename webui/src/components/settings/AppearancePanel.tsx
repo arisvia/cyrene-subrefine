@@ -2,6 +2,7 @@ import { type Component, For, Show } from 'solid-js'
 import { useI18n } from '@/i18n'
 import { useThemeStore } from '@/stores/theme'
 import { Badge, Card, IconCheck, IconPalette } from 'cyrene-ui'
+import { CardSectionHeader } from './CardSectionHeader'
 
 export const AppearancePanel: Component = () => {
   const { t, locale } = useI18n()
@@ -9,16 +10,12 @@ export const AppearancePanel: Component = () => {
 
   return (
     <Card class="p-5 space-y-4">
-      <div class="flex items-center justify-between border-b border-subtle/50 pb-3">
-        <div class="flex items-center gap-2.5">
-          <IconPalette size={18} class="text-accent" />
-          <div>
-            <h3 class="text-sm font-semibold text-foreground">{t('settings.appearance.themeCardTitle')}</h3>
-            <p class="text-xs text-muted">{t('settings.appearance.themeCardSubtitle')}</p>
-          </div>
-        </div>
-        <Badge tone="purple">Cyrene Spectrum</Badge>
-      </div>
+      <CardSectionHeader
+        icon={<IconPalette size={18} class="text-accent shrink-0" />}
+        title={t('settings.appearance.themeCardTitle')}
+        subtitle={t('settings.appearance.themeCardSubtitle')}
+        badge={<Badge tone="purple">Cyrene Spectrum</Badge>}
+      />
 
       <div class="p-4 rounded-xl bg-surface-inset space-y-3">
         <div>

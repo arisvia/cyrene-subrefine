@@ -44,7 +44,7 @@ function showApiToast(msg: string) {
 
 // Cookie-session auth: the browser carries the HttpOnly session cookie on
 // every same-origin request; no Authorization header is ever attached here.
-async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+async function rawFetch(path: string, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = { ...options.headers }
 
   const opts: RequestInit = {
@@ -98,9 +98,19 @@ async function request<T = unknown>(path: string, options: RequestOptions = {}):
 
     throw new ApiError(res.status, msg)
   }
+
+  return res
+}
+
+async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await rawFetch(path, options)
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return text ? JSON.parse(text) : (undefined as T)
+}
+
+export function apiBlob(path: string, options: RequestOptions = {}): Promise<Response> {
+  return rawFetch(path, options)
 }
 
 export const api = <T = unknown>(path: string, methodOrOptions?: string | RequestOptions) => {

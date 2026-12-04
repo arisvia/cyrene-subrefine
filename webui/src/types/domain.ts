@@ -57,7 +57,6 @@ export interface ProxyNode {
   reserved?: number[]
   udp?: boolean
   detour?: string
-  extra?: Record<string, string>
 }
 
 export interface PipelineStep {

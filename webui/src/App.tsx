@@ -25,9 +25,7 @@ const App: Component = () => {
   const { t } = useI18n()
 
   onMount(() => {
-    void auth.probe().then(() => {
-      if (auth.authenticated()) void subs.load()
-    })
+    void auth.probe()
   })
 
   // Reload the list whenever the session becomes valid (login, cookie re-entry).

@@ -30,8 +30,6 @@ const KeysPage: Component = () => {
     if (ok) {
       setNewName('')
       toast.success(t('keys.created', { name }))
-    } else {
-      toast.error(t('keys.failed'))
     }
   }
 
@@ -40,9 +38,8 @@ const KeysPage: Component = () => {
     setEditingId('')
     if (!name || name === k.name) return
     setBusy(k.id)
-    const ok = await store.update(k.id, { name })
+    await store.update(k.id, { name })
     setBusy('')
-    if (!ok) toast.error(t('keys.failed'))
   }
 
   const rotate = async (k: AdminKey) => {
@@ -59,8 +56,6 @@ const KeysPage: Component = () => {
     if (next) {
       setRevealed(r => ({ ...r, [k.id]: true }))
       toast.success(t('keys.rotated'))
-    } else {
-      toast.error(t('keys.failed'))
     }
   }
 
@@ -78,7 +73,6 @@ const KeysPage: Component = () => {
     const done = await store.remove(k.id, attached)
     setBusy('')
     if (done) toast.success(t('keys.deleted'))
-    else toast.error(t('keys.failed'))
   }
 
   const copyToken = async (k: AdminKey) => {

@@ -1,7 +1,7 @@
 // Layout shell adapted from cyrene-gateway webui (src/components/layout/LoginModal.tsx);
 // credential model is cyrene-subrefine's password session (HttpOnly cookie).
 import { createSignal, Show, onMount, onCleanup, type Component } from 'solid-js'
-import { useAuthStore } from '@/stores/auth'
+import { authErrorKey, useAuthStore } from '@/stores/auth'
 import { useI18n } from '@/i18n'
 import { Input, Button, Alert, IconLock } from 'cyrene-ui'
 import { SubrefineLogo } from '@/components/ui/SubrefineLogo'
@@ -35,12 +35,8 @@ export const LoginModal: Component = () => {
       const ok = await auth.login(password())
       if (ok) {
         setPassword('')
-      } else if (auth.error() === 'network') {
-        setError(t('api.networkError'))
-      } else if (auth.error() === 'rateLimited') {
-        setError(t('login.tooManyAttempts'))
       } else {
-        setError(t('login.error'))
+        setError(t(authErrorKey(auth.error(), 'login.error')))
       }
     } catch {
       setError(t('login.error'))

@@ -49,40 +49,23 @@ export function toggleLocale() {
   setLocale(currentLocale() === 'zh-CN' ? 'en-US' : 'zh-CN')
 }
 
-export function t(path: I18nKey, params?: Record<string, string | number>): string {
-  const loc = currentLocale()
-  const dict = loc === 'en-US' ? enUS : zhCN
+function resolveKey(dict: unknown, path: string): string | undefined {
   let val: unknown = dict
-
   for (const seg of path.split('.')) {
     if (val && typeof val === 'object' && seg in val) {
       val = (val as Record<string, unknown>)[seg]
     } else {
-      val = undefined
-      break
+      return undefined
     }
   }
+  return typeof val === 'string' ? val : undefined
+}
 
-  // Fallback to zhCN if missing in enUS
-  if (typeof val !== 'string' && loc === 'en-US') {
-    let fallback: unknown = zhCN
-    for (const seg of path.split('.')) {
-      if (fallback && typeof fallback === 'object' && seg in fallback) {
-        fallback = (fallback as Record<string, unknown>)[seg]
-      } else {
-        fallback = undefined
-        break
-      }
-    }
-    if (typeof fallback === 'string') {
-      val = fallback
-    }
-  }
-
-  if (typeof val !== 'string') {
-    return path
-  }
-
+export function t(path: I18nKey, params?: Record<string, string | number>): string {
+  const loc = currentLocale()
+  const dict = loc === 'en-US' ? enUS : zhCN
+  const val = resolveKey(dict, path) ?? (loc === 'en-US' ? resolveKey(zhCN, path) : undefined)
+  if (val === undefined) return path
   if (!params) return val
   return val.replace(/\{(\w+)\}/g, (_, k) => (k in params ? String(params[k]) : `{${k}}`))
 }

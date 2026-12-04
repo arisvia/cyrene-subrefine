@@ -19,23 +19,34 @@ export interface KeysStore {
 function createKeysStore(): KeysStore {
   const [keys, setKeys] = createSignal<AdminKey[]>([])
   const [loading, setLoading] = createSignal(false)
+  const [loaded, setLoaded] = createSignal(false)
   const [error, setError] = createSignal('')
   let storeEpoch = 0
+  let inFlight: Promise<void> | null = null
 
-  async function load() {
+  async function load(force = false) {
+    if (loaded() && !force) return
+    if (inFlight && !force) return inFlight
     const epoch = storeEpoch
-    setLoading(true)
-    setError('')
-    try {
-      const list = await api<AdminKey[]>('/api/admin/keys')
-      if (epoch !== storeEpoch) return
-      setKeys(list)
-    } catch (err) {
-      if (epoch !== storeEpoch) return
-      setError(err instanceof Error ? err.message : 'keys load failed')
-    } finally {
-      setLoading(false)
-    }
+    const run = (async () => {
+      setLoading(true)
+      setError('')
+      try {
+        const list = await api<AdminKey[]>('/api/admin/keys')
+        if (epoch !== storeEpoch) return
+        setKeys(list)
+        setLoaded(true)
+      } catch (err) {
+        if (epoch !== storeEpoch) return
+        setError(err instanceof Error ? err.message : 'keys load failed')
+      } finally {
+        if (epoch === storeEpoch) setLoading(false)
+      }
+    })()
+    inFlight = run
+    return run.finally(() => {
+      if (inFlight === run) inFlight = null
+    })
   }
 
   async function create(name: string, token?: string) {
@@ -69,7 +80,7 @@ function createKeysStore(): KeysStore {
       if (cascade) {
         // Server detaches the key and may auto-issue a fresh Default key.
         useSubscriptionsStore().invalidate()
-        await load()
+        await load(true)
       }
       return true
     } catch {
@@ -79,6 +90,8 @@ function createKeysStore(): KeysStore {
 
   function clear() {
     storeEpoch++
+    inFlight = null
+    setLoaded(false)
     setKeys([])
     setError('')
   }

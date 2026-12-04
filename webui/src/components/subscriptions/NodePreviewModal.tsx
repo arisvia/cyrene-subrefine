@@ -4,7 +4,9 @@ import {
   Badge, Button, Empty, IconButton, Input, Modal, Segmented, Skeleton,
   IconClipboard, IconRotateCcw, toast, copyToClipboard,
 } from 'cyrene-ui'
-import { PROTOCOL_LABELS, PROTOCOL_TONES, type PipelineCompare, type ProxyNode } from '@/types/domain'
+import { pipelineStepLabel } from '@/lib/format'
+import { PROTOCOL_TONES, type PipelineCompare, type ProxyNode } from '@/types/domain'
+import { ProtocolMixBadges } from './ProtocolMixBadges'
 
 export interface NodePreviewModalProps {
   open: boolean
@@ -80,6 +82,8 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
   const hasDiff = createMemo(() =>
     (props.compare?.renamed?.length ?? 0) > 0 || (props.compare?.dropped?.length ?? 0) > 0)
 
+  const effectiveView = (): PreviewView => (view() === 'compare' && !hasDiff() ? 'final' : view())
+
   return (
     <Modal
       open={props.open}
@@ -122,7 +126,7 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
                     {st => (
                       <span class="inline-flex items-center gap-1 rounded-md bg-surface-inset px-2 py-0.5 text-2xs font-mono text-muted border border-subtle/50">
                         <span>#{st.index + 1}</span>
-                        <span>{t(`pipeline.type.${st.type}` as Parameters<typeof t>[0]) || st.type}</span>
+                        <span>{pipelineStepLabel(st.type, t)}</span>
                         <span class="text-foreground tabular-nums">{st.in}→{st.out}</span>
                       </span>
                     )}
@@ -137,7 +141,7 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
           <Show when={hasDiff()}>
             <Segmented
               size="sm"
-              value={view()}
+              value={effectiveView()}
               onChange={setView}
               options={[
                 { value: 'final', label: t('preview.viewFinal') },
@@ -145,13 +149,7 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
               ]}
             />
           </Show>
-          <For each={mix()}>
-            {([proto, count]) => (
-              <Badge tone={(PROTOCOL_TONES[proto as keyof typeof PROTOCOL_TONES] ?? 'gray')}>
-                {PROTOCOL_LABELS[proto as keyof typeof PROTOCOL_LABELS] ?? proto} · {count}
-              </Badge>
-            )}
-          </For>
+          <ProtocolMixBadges mix={mix()} />
           <div class="ml-auto w-56 max-w-full">
             <Input size="sm" ariaLabel={t('preview.searchPlaceholder')} placeholder={t('preview.searchPlaceholder')}
               value={query()} onInput={setQuery} />
@@ -170,7 +168,7 @@ export const NodePreviewModal: Component<NodePreviewModalProps> = props => {
 
         <Show when={!props.loading && !props.error}>
           <Show
-            when={view() === 'final'}
+            when={effectiveView() === 'final'}
             fallback={
               <div class="space-y-4">
                 <Show when={filteredRenamed().length > 0}>

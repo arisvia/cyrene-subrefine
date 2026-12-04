@@ -159,7 +159,6 @@ export const zhCN = {
     deleteConfirmUsed: '「{name}」正被 {count} 个订阅挂接;删除将自动解除挂接,失去唯一密钥的订阅会补发新的默认密钥,其链接将变化。继续?',
     deleted: '密钥已删除',
     created: '密钥「{name}」已创建',
-    failed: '操作失败,请重试',
     tokenCopied: '令牌已复制',
     linkCopied: '「{id}」链接已复制',
     copyLinkFor: '复制 {id} 的下发链接',

@@ -8,7 +8,7 @@ const EMPTY: TemplateOptions = { dir_configured: false, singbox: EMPTY_FAMILY, c
 export interface TemplatesStore {
   options: () => TemplateOptions
   reloading: () => boolean
-  load: () => Promise<void>
+  load: (force?: boolean) => Promise<void>
   reload: () => Promise<{ ok: boolean; error?: string }>
 }
 
@@ -25,14 +25,25 @@ function normalizeOptions(raw: Partial<TemplateOptions>): TemplateOptions {
 function createTemplatesStore(): TemplatesStore {
   const [options, setOptions] = createSignal<TemplateOptions>(EMPTY)
   const [reloading, setReloading] = createSignal(false)
+  const [loaded, setLoaded] = createSignal(false)
+  let inFlight: Promise<void> | null = null
 
-  async function load() {
-    try {
-      const raw = await api<Partial<TemplateOptions>>('/api/admin/templates')
-      setOptions(normalizeOptions(raw))
-    } catch {
-      setOptions(EMPTY)
-    }
+  async function load(force = false) {
+    if (loaded() && !force) return
+    if (inFlight && !force) return inFlight
+    const run = (async () => {
+      try {
+        const raw = await api<Partial<TemplateOptions>>('/api/admin/templates')
+        setOptions(normalizeOptions(raw))
+        setLoaded(true)
+      } catch {
+        setOptions(EMPTY)
+      }
+    })()
+    inFlight = run
+    return run.finally(() => {
+      if (inFlight === run) inFlight = null
+    })
   }
 
   async function reload(): Promise<{ ok: boolean; error?: string }> {

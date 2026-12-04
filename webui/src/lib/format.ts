@@ -1,4 +1,24 @@
-import type { t as translate } from '@/i18n'
+import type { I18nKey, t as translate } from '@/i18n'
+import type { PipelineType } from '@/types/domain'
+
+const STEP_LABEL_KEYS: Record<PipelineType, I18nKey> = {
+  deduplicate: 'pipeline.type.deduplicate',
+  filter: 'pipeline.type.filter',
+  rename: 'pipeline.type.rename',
+  decorate: 'pipeline.type.decorate',
+  sort: 'pipeline.type.sort',
+  flag: 'pipeline.type.flag',
+}
+
+export function pipelineStepLabel(type: string, t: typeof translate): string {
+  const key = (STEP_LABEL_KEYS as Record<string, I18nKey | undefined>)[type]
+  return key ? t(key) : type
+}
+
+export function formatPipelineChain(steps: ReadonlyArray<{ type: string }> | undefined, t: typeof translate): string {
+  if (!steps?.length) return t('pipeline.empty')
+  return steps.map(s => pipelineStepLabel(s.type, t)).join(' → ')
+}
 
 export function formatNumber(n: number | undefined | null): string {
   if (n == null || isNaN(n)) return '0'
@@ -10,7 +30,7 @@ export function formatNumber(n: number | undefined | null): string {
 }
 
 export function formatBytes(bytes: number | undefined | null): string {
-  const b = Number(bytes) || 0
+  const b = Math.max(0, Number(bytes) || 0)
   if (b < 1024) return `${b} B`
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
   if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`
@@ -52,9 +72,12 @@ const DEFAULT_TIME_AGO: TimeAgoUnits = {
   daysAgo: d => `${d}d ago`,
 }
 
-export function timeAgo(dateStr: string | undefined | null, units: TimeAgoUnits = DEFAULT_TIME_AGO): string {
-  if (!dateStr) return '—'
-  const diff = Date.now() - new Date(dateStr).getTime()
+export function timeAgo(dateOrUnix: string | number | undefined | null, units: TimeAgoUnits = DEFAULT_TIME_AGO): string {
+  if (dateOrUnix === undefined || dateOrUnix === null || dateOrUnix === '') return '—'
+  const ts = typeof dateOrUnix === 'number'
+    ? (dateOrUnix < 1e12 ? dateOrUnix * 1000 : dateOrUnix)
+    : new Date(dateOrUnix).getTime()
+  const diff = Date.now() - ts
   if (Number.isNaN(diff)) return '—'
   const mins = Math.floor(diff / 60000)
   if (mins < 1) return units.justNow

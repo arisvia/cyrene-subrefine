@@ -1,12 +1,13 @@
 import { type Component, Show, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
-import { apiPost } from '@/lib/api'
+import { apiBlob, apiPost } from '@/lib/api'
 import { useKeysStore } from '@/stores/keys'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import {
   Alert, Badge, Button, Card, Checkbox, FileUpload, FormField, Select,
   IconAlertTriangle, IconDownload, IconInfo, IconUpload, modal, toast,
 } from 'cyrene-ui'
+import { CardSectionHeader } from './CardSectionHeader'
 
 interface RestoreResult {
   status: string
@@ -31,11 +32,7 @@ export const DataPanel: Component = () => {
     setDownloading(true)
     try {
       const redact = includeSecrets() ? '0' : '1'
-      const res = await fetch(`/api/admin/backup?redact=${redact}`, { credentials: 'same-origin' })
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}))
-        throw new Error(errJson.error || `HTTP ${res.status}`)
-      }
+      const res = await apiBlob(`/api/admin/backup?redact=${redact}`)
       const blob = await res.blob()
       const a = document.createElement('a')
       const url = URL.createObjectURL(blob)
@@ -104,16 +101,12 @@ export const DataPanel: Component = () => {
   return (
     <div class="space-y-6">
       <Card class="p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-subtle/50 pb-3">
-          <div class="flex items-center gap-2.5">
-            <IconDownload size={18} class="text-accent shrink-0" />
-            <div>
-              <h3 class="text-sm font-semibold text-foreground">{t('settings.dataSection.backupTitle')}</h3>
-              <p class="text-xs text-muted">{t('settings.dataSection.backupSubtitle')}</p>
-            </div>
-          </div>
-          <Badge tone="blue">{t('settings.dataSection.snapshotBadge')}</Badge>
-        </div>
+        <CardSectionHeader
+          icon={<IconDownload size={18} class="text-accent shrink-0" />}
+          title={t('settings.dataSection.backupTitle')}
+          subtitle={t('settings.dataSection.backupSubtitle')}
+          badge={<Badge tone="blue">{t('settings.dataSection.snapshotBadge')}</Badge>}
+        />
 
         <div class="p-4 rounded-xl bg-surface-inset">
           <Checkbox
@@ -150,16 +143,12 @@ export const DataPanel: Component = () => {
       </Card>
 
       <Card class="p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-subtle/50 pb-3">
-          <div class="flex items-center gap-2.5">
-            <IconUpload size={18} class="text-warning shrink-0" />
-            <div>
-              <h3 class="text-sm font-semibold text-foreground">{t('settings.dataSection.restoreTitle')}</h3>
-              <p class="text-xs text-muted">{t('settings.dataSection.restoreSubtitle')}</p>
-            </div>
-          </div>
-          <Badge tone="amber">{t('settings.dataSection.restoreBadge')}</Badge>
-        </div>
+        <CardSectionHeader
+          icon={<IconUpload size={18} class="text-warning shrink-0" />}
+          title={t('settings.dataSection.restoreTitle')}
+          subtitle={t('settings.dataSection.restoreSubtitle')}
+          badge={<Badge tone="amber">{t('settings.dataSection.restoreBadge')}</Badge>}
+        />
 
         <div class="p-4 rounded-xl bg-surface-inset space-y-4">
           <FormField label={t('settings.dataSection.backupFileLabel')} hint={t('settings.dataSection.backupFileHint')}>

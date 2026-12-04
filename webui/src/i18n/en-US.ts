@@ -161,7 +161,6 @@ export const enUS: TranslationDict = {
     deleteConfirmUsed: '“{name}” is attached to {count} subscription(s); deleting detaches it everywhere, and any subscription left without a key receives a fresh default whose link changes. Continue?',
     deleted: 'Key deleted',
     created: 'Key “{name}” created',
-    failed: 'Action failed, please retry',
     tokenCopied: 'Token copied',
     linkCopied: 'Link for “{id}” copied',
     copyLinkFor: 'Copy delivery link for {id}',

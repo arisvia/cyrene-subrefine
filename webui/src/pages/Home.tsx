@@ -9,7 +9,8 @@ import {
 } from 'cyrene-ui'
 import { formatNumber, formatVersion, timeAgo, timeUnitsFor } from '@/lib/format'
 import { DELIVERY_OPTIONS, deliveryUrl } from '@/lib/sublinks'
-import { PROTOCOL_LABELS, PROTOCOL_TONES, type Protocol } from '@/types/domain'
+import { ProtocolMixBadges } from '@/components/subscriptions/ProtocolMixBadges'
+import type { Protocol } from '@/types/domain'
 
 const Home: Component = () => {
   const { t } = useI18n()
@@ -23,7 +24,7 @@ const Home: Component = () => {
   // fan-out, or each resolved/failed preview re-requests every subscription.
   // The store caps concurrent previews at two; the loop here just enqueues.
   createEffect(on(() => subs.subs(), list => {
-    for (const s of list) if (s.enabled) void subs.runPreview(s.id)
+    void subs.warmPreviews(list)
   }))
 
   const totals = subs.totals
@@ -108,13 +109,7 @@ const Home: Component = () => {
           </div>
           <Show when={nodeMix().mix.length} fallback={<div class="text-xs text-faint">{t('common.empty')}</div>}>
             <div class="flex flex-wrap gap-1.5">
-              <For each={nodeMix().mix}>
-                {([proto, count]) => (
-                  <Badge tone={PROTOCOL_TONES[proto] ?? 'gray'}>
-                    {PROTOCOL_LABELS[proto] ?? proto} · {count}
-                  </Badge>
-                )}
-              </For>
+              <ProtocolMixBadges mix={nodeMix().mix} />
             </div>
           </Show>
 
@@ -127,7 +122,7 @@ const Home: Component = () => {
                     <div class="flex items-center gap-2 rounded-control border border-glass-border bg-surface-inset/50 px-3 py-2">
                       <span class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{sub.name || sub.id}</span>
                       <span class="shrink-0 text-2xs text-faint tabular-nums">
-                        {sub.updated_at ? timeAgo(new Date(sub.updated_at * 1000).toISOString(), timeUnitsFor(t)) : t('subs.never')}
+                        {sub.updated_at ? timeAgo(sub.updated_at, timeUnitsFor(t)) : t('subs.never')}
                       </span>
                       <A href={`/subscriptions?edit=${encodeURIComponent(sub.id)}`} class="pill shrink-0">{t('common.edit')}</A>
                     </div>

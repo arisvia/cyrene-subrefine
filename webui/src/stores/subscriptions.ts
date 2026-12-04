@@ -31,6 +31,7 @@ export interface SubscriptionsStore {
   save: (sub: Subscription) => Promise<boolean>
   remove: (id: string) => Promise<boolean>
   runPreview: (id: string, force?: boolean) => Promise<void>
+  warmPreviews: (list?: Subscription[]) => Promise<void>
   totals: Accessor<{ subs: number; enabled: number; sources: number; operators: number }>
   /** Drop all credential-bearing state (logout / revoked session). */
   clear: () => void
@@ -194,7 +195,18 @@ function createSubscriptionsStore(): SubscriptionsStore {
     loaded = false
   }
 
-  return { subs, loading, error, byId, preview, load, invalidate, save, remove, runPreview, totals, clear }
+  async function warmPreviews(list: Subscription[] = subs()) {
+    const queue = list.filter(s => s.enabled)
+    const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+      while (queue.length) {
+        const next = queue.shift()
+        if (next) await runPreview(next.id)
+      }
+    })
+    await Promise.all(workers)
+  }
+
+  return { subs, loading, error, byId, preview, load, invalidate, save, remove, runPreview, warmPreviews, totals, clear }
 }
 
 let store: SubscriptionsStore | undefined
