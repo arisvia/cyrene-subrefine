@@ -41,6 +41,7 @@ type cacheItem struct {
 	// sources keeps each upstream's own numbers and diagnostics for the console.
 	info    *model.SubscriptionInfo
 	sources []*model.SourceInfo
+	compare *pipeline.CompareResult
 }
 
 // fingerprint covers ONLY the node-affecting definition. Key edits (names,
@@ -48,10 +49,12 @@ type cacheItem struct {
 // the cached node set at request time instead.
 func fingerprint(sub *storage.Subscription) string {
 	data, err := json.Marshal(struct {
-		Sources   []string               `json:"sources"`
-		UserAgent string                 `json:"user_agent,omitempty"`
-		Pipeline  []storage.PipelineStep `json:"pipeline"`
-	}{sub.Sources, sub.UserAgent, sub.Pipeline})
+		Sources         []string               `json:"sources"`
+		DisabledSources []string               `json:"disabled_sources,omitempty"`
+		StrictSources   bool                   `json:"strict_sources,omitempty"`
+		UserAgent       string                 `json:"user_agent,omitempty"`
+		Pipeline        []storage.PipelineStep `json:"pipeline"`
+	}{sub.Sources, sub.DisabledSources, sub.StrictSources, sub.UserAgent, sub.Pipeline})
 	if err != nil {
 		return strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
@@ -223,24 +226,62 @@ func (m *Manager) Invalidate(id string) {
 	m.cacheMu.Unlock()
 }
 
-type sourceResult struct {
-	nodes []*model.ProxyNode
-	info  *model.SubscriptionInfo
-	err   error
+// InvalidateAll drops every cached subscription result (used after a bulk
+// config restore) and advances epochs for cached and in-flight entries.
+func (m *Manager) InvalidateAll() {
+	m.flightMu.Lock()
+	for id := range m.epochs {
+		m.epochs[id]++
+	}
+	for k := range m.flights {
+		m.epochs[k.id]++
+	}
+	m.flightMu.Unlock()
+
+	m.cacheMu.Lock()
+	clear(m.cache)
+	m.cacheMu.Unlock()
 }
 
-// build fetches all sources concurrently (preserving source order), applies the
-// pipeline, and republishes the cache. If every source errors and a compatible
-// non-empty stale cache entry exists, it keeps the stale node set with a
-// short retry backoff so transient upstream outages do not wipe clients.
+type sourceResult struct {
+	nodes    []*model.ProxyNode
+	info     *model.SubscriptionInfo
+	disabled bool
+	err      error
+}
+
+// build fetches all enabled sources concurrently (preserving source order),
+// executes the pipeline, and republishes the cache. Partial errors are ignored
+// unless strict_sources is set; when the build fails and a compatible non-empty
+// stale cache entry exists, stale-if-error preserves delivery with a short retry.
 func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*model.ProxyNode, error) {
+	disabledSet := make(map[string]bool, len(sub.DisabledSources))
+	for _, s := range sub.DisabledSources {
+		disabledSet[s] = true
+	}
+
 	results := make([]sourceResult, len(sub.Sources))
+	activeCount := 0
+	for i, src := range sub.Sources {
+		if disabledSet[src] {
+			results[i] = sourceResult{disabled: true}
+		} else {
+			activeCount++
+		}
+	}
+	if activeCount == 0 {
+		return nil, fmt.Errorf("%w: no active sources", ErrUpstream)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 
 	sem := make(chan struct{}, maxConcurrentSourceFetches)
 	var wg sync.WaitGroup
 	for i, src := range sub.Sources {
+		if results[i].disabled {
+			continue
+		}
 		wg.Add(1)
 		go func(idx int, rawSrc string) {
 			defer wg.Done()
@@ -260,6 +301,13 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 	)
 	for i, src := range sub.Sources {
 		res := results[i]
+		if res.disabled {
+			sources = append(sources, &model.SourceInfo{
+				Source:   redactSource(src),
+				Disabled: true,
+			})
+			continue
+		}
 		if res.err != nil {
 			failCount++
 			log.Printf("[cyrene-subrefine] %s: fetch source failed (%s): %v", sub.ID, redactSource(src), res.err)
@@ -272,24 +320,22 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 		if len(res.nodes) > 0 {
 			collected = append(collected, res.nodes...)
 		}
+		si := model.SourceInfo{
+			Source: redactSource(src),
+			Nodes:  len(res.nodes),
+		}
 		if res.info != nil {
 			infos = append(infos, res.info)
-			si := model.SourceInfo{
-				Source:           src,
-				Nodes:            len(res.nodes),
-				SubscriptionInfo: *res.info,
-			}
-			sources = append(sources, &si)
+			si.SubscriptionInfo = *res.info
 		}
+		sources = append(sources, &si)
 	}
 
-	allFailed := len(sub.Sources) > 0 && failCount == len(sub.Sources)
+	failed := failCount == activeCount || (sub.StrictSources && failCount > 0)
 	merged := model.MergeSubscriptionInfos(infos)
-	processed := m.applyPipeline(collected, sub.Pipeline)
+	processed, compare := pipeline.Execute(collected, sub.Pipeline)
 
 	now := time.Now()
-	// Keep expired entries long enough for stale-if-error fallback on other
-	// subscriptions; only prune entries far past TTL or deleted from storage.
 	staleGrace := max(m.ttl*12, time.Hour)
 	m.flightMu.Lock()
 	currentEpoch := m.epochs[sub.ID]
@@ -302,8 +348,6 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 			delete(m.cache, key)
 		}
 	}
-	// A delete, edit, or Invalidate landing during this fetch must not let an
-	// obsolete build repopulate m.cache with pre-edit/pre-refresh nodes.
 	curSub, err := m.store.Get(sub.ID)
 	if err != nil {
 		delete(m.cache, sub.ID)
@@ -312,21 +356,18 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 	}
 	if currentEpoch != epoch || fingerprint(curSub) != fp {
 		m.cacheMu.Unlock()
-		if allFailed {
+		if failed {
 			return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
 		}
 		return processed, nil
 	}
 
-	if allFailed && !(prev != nil && prev.def == fp && len(prev.nodes) > 0) {
-		// No usable result and no last-known-good set to fall back on. Caching
-		// the empty list would serve clients an empty subscription for a full
-		// TTL after a transient outage; report the failure and cache nothing.
+	if failed && !(prev != nil && prev.def == fp && len(prev.nodes) > 0) {
 		m.cacheMu.Unlock()
 		return nil, fmt.Errorf("%w: %s", ErrUpstream, describeFailures(sub.Sources, results))
 	}
 
-	if allFailed {
+	if failed {
 		// Retain last known good nodes with a 30s retry window.
 		retryAt := now.Add(-m.ttl + 30*time.Second)
 		if m.ttl <= 30*time.Second {
@@ -338,6 +379,7 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 			def:       fp,
 			info:      prev.info,
 			sources:   sources,
+			compare:   prev.compare,
 		}
 		m.cacheMu.Unlock()
 		return prev.nodes, nil
@@ -349,6 +391,7 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 		def:       fp,
 		info:      merged,
 		sources:   sources,
+		compare:   compare,
 	}
 	m.cacheMu.Unlock()
 
@@ -360,6 +403,9 @@ func (m *Manager) build(sub *storage.Subscription, fp string, epoch uint64) ([]*
 func describeFailures(sources []string, results []sourceResult) string {
 	parts := make([]string, 0, len(sources))
 	for i, src := range sources {
+		if results[i].err == nil {
+			continue
+		}
 		parts = append(parts, redactSource(src)+": "+results[i].err.Error())
 	}
 	return strings.Join(parts, "; ")
@@ -407,6 +453,17 @@ func (m *Manager) UserInfo(id string) (*model.SubscriptionInfo, []*model.SourceI
 	return nil, nil, nil
 }
 
+// Compare returns the pipeline before/after comparison summary captured on
+// the latest build of subscription id, or nil when unavailable.
+func (m *Manager) Compare(id string) *pipeline.CompareResult {
+	m.cacheMu.RLock()
+	defer m.cacheMu.RUnlock()
+	if it, ok := m.cache[id]; ok {
+		return it.compare
+	}
+	return nil
+}
+
 func (m *Manager) fetchSource(ctx context.Context, src, userAgent string) ([]*model.ProxyNode, *model.SubscriptionInfo, error) {
 	switch {
 	case strings.HasPrefix(src, "http://"), strings.HasPrefix(src, "https://"):
@@ -419,29 +476,4 @@ func (m *Manager) fetchSource(ctx context.Context, src, userAgent string) ([]*mo
 		}
 		return nil, nil, fmt.Errorf("unrecognized source")
 	}
-}
-
-func (m *Manager) applyPipeline(nodes []*model.ProxyNode, steps []storage.PipelineStep) []*model.ProxyNode {
-	current := nodes
-	for _, step := range steps {
-		switch step.Type {
-		case "rename":
-			current = pipeline.RegexRename(current, step.Pattern, step.Repl)
-		case "filter":
-			current = pipeline.Filter(current, step.Include, step.Exclude, step.Types...)
-		case "deduplicate":
-			current = pipeline.Deduplicate(current)
-		case "sort":
-			current = pipeline.Sort(current, step.By, step.Order)
-		case "decorate":
-			current = pipeline.Decorate(current, pipeline.DecoratorOptions{
-				Fingerprint: step.Fingerprint,
-				Detour:      step.Detour,
-				Insecure:    step.Insecure,
-			})
-		case "flag":
-			current = pipeline.Flag(current, step.FlagMode)
-		}
-	}
-	return current
 }

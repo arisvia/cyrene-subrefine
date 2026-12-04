@@ -57,6 +57,42 @@ func flagEmoji(code string) string {
 	return string([]rune{0x1F1E6 + rune(code[0]-'A'), 0x1F1E6 + rune(code[1]-'A')})
 }
 
+// NormalizeISO2 validates and upper-cases a two-letter region code.
+func NormalizeISO2(code string) (string, bool) {
+	c := strings.TrimSpace(strings.ToUpper(code))
+	if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
+		return "", false
+	}
+	return c, true
+}
+
+// DetectRegion returns the normalized ISO 3166-1 alpha-2 region code for a node
+// tag, consulting the built-in city/country dictionary first and falling back
+// to any existing regional-indicator flag emoji in the tag.
+func DetectRegion(tag string) string {
+	if code := detectISO2(tag); code != "" {
+		return code
+	}
+	return flagEmojiToISO2(tag)
+}
+
+func flagEmojiToISO2(tag string) string {
+	match := flagPairRE.FindString(tag)
+	if match == "" {
+		return ""
+	}
+	runes := []rune(match)
+	if len(runes) != 2 {
+		return ""
+	}
+	a := rune('A') + (runes[0] - 0x1F1E6)
+	b := rune('A') + (runes[1] - 0x1F1E6)
+	if a < 'A' || a > 'Z' || b < 'A' || b > 'Z' {
+		return ""
+	}
+	return string([]rune{a, b})
+}
+
 const (
 	FlagModeAdd       = "add"
 	FlagModeRemove    = "remove"

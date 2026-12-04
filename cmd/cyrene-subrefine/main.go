@@ -78,7 +78,7 @@ func main() {
 
 	f := fetcher.New(15 * time.Second)
 	subMgr := service.NewManager(store, f, 5*time.Minute)
-	tmpl, err := service.LoadTemplates(cfg.TemplatesDir)
+	tmpl, err := service.NewTemplateStore(cfg.TemplatesDir)
 	if err != nil {
 		log.Fatalf("refusing to start: %v", err)
 	}

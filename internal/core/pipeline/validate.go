@@ -3,6 +3,7 @@ package pipeline
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/arisvia/cyrene-subrefine/internal/storage"
 )
@@ -49,6 +50,12 @@ func ValidateSteps(steps []storage.PipelineStep) error {
 			if err := validateTypes(step.Types); err != nil {
 				return at(err)
 			}
+			if err := validateRegions(step.Regions); err != nil {
+				return at(err)
+			}
+			if err := validateRegions(step.ExcludeRegions); err != nil {
+				return at(err)
+			}
 		case "decorate":
 			if step.Fingerprint != "" && !knownFingerprints[step.Fingerprint] {
 				return at(fmt.Errorf("unknown uTLS fingerprint %q (supported: chrome, firefox, safari, edge, ios, android, random)", step.Fingerprint))
@@ -61,9 +68,14 @@ func ValidateSteps(steps []storage.PipelineStep) error {
 			}
 		case "sort":
 			switch step.By {
-			case "", "tag", "protocol":
+			case "", "tag", "protocol", "regex":
 			default:
-				return at(fmt.Errorf("unknown sort key %q (supported: tag, protocol)", step.By))
+				return at(fmt.Errorf("unknown sort key %q (supported: tag, protocol, regex)", step.By))
+			}
+			if step.By == "regex" {
+				if err := validateSortPatterns(step.SortPatterns); err != nil {
+					return at(err)
+				}
 			}
 			switch step.Order {
 			case "", "asc", "desc":
@@ -111,4 +123,29 @@ func validateTypes(types []string) error {
 		}
 	}
 	return fmt.Errorf("no recognizable protocol in %v (accepted names: ss, vmess, vless, trojan, hysteria2, wireguard, ...)", types)
+}
+
+func validateRegions(codes []string) error {
+	for _, raw := range codes {
+		if _, ok := NormalizeISO2(raw); !ok {
+			return fmt.Errorf("invalid ISO2 region code %q (expected two letters such as HK, JP, SG, US)", raw)
+		}
+	}
+	return nil
+}
+
+func validateSortPatterns(patterns []string) error {
+	if len(patterns) == 0 {
+		return fmt.Errorf("regex sort requires at least one pattern")
+	}
+	for i, raw := range patterns {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			return fmt.Errorf("sort pattern %d must not be empty", i+1)
+		}
+		if _, err := regexp.Compile(p); err != nil {
+			return fmt.Errorf("invalid sort pattern %d (%q): %w", i+1, p, err)
+		}
+	}
+	return nil
 }

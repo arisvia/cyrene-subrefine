@@ -22,9 +22,10 @@ type SubscriptionInfo struct {
 // the console can show per-account expiry/traffic and fetch diagnostics for
 // merged subscriptions.
 type SourceInfo struct {
-	Source string `json:"source"`
-	Nodes  int    `json:"nodes,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Source   string `json:"source"`
+	Nodes    int    `json:"nodes,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"`
+	Error    string `json:"error,omitempty"`
 	SubscriptionInfo
 }
 

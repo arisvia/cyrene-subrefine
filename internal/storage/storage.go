@@ -28,18 +28,23 @@ var (
 )
 
 type PipelineStep struct {
-	Type        string   `json:"type"` // rename, filter, deduplicate, decorate, sort, flag
-	Pattern     string   `json:"pattern,omitempty"`
-	Repl        string   `json:"repl,omitempty"`
-	Include     string   `json:"include,omitempty"`
-	Exclude     string   `json:"exclude,omitempty"`
-	Types       []string `json:"types,omitempty"`       // filter: protocol allow-list
-	Fingerprint string   `json:"fingerprint,omitempty"` // decorate
-	Detour      string   `json:"detour,omitempty"`      // decorate
-	Insecure    *bool    `json:"insecure,omitempty"`    // decorate
-	By          string   `json:"by,omitempty"`          // sort: tag | protocol
-	Order       string   `json:"order,omitempty"`       // sort: asc | desc
-	FlagMode    string   `json:"flag_mode,omitempty"`   // flag: add | remove | normalize
+	Type             string   `json:"type"` // rename, filter, deduplicate, decorate, sort, flag
+	Pattern          string   `json:"pattern,omitempty"`
+	Repl             string   `json:"repl,omitempty"`
+	Include          string   `json:"include,omitempty"`
+	Exclude          string   `json:"exclude,omitempty"`
+	Types            []string `json:"types,omitempty"`             // filter: protocol allow-list
+	Regions          []string `json:"regions,omitempty"`           // filter: ISO2 region allow-list
+	ExcludeRegions   []string `json:"exclude_regions,omitempty"`   // filter: ISO2 region deny-list
+	Fingerprint      string   `json:"fingerprint,omitempty"`       // decorate
+	Detour           string   `json:"detour,omitempty"`            // decorate
+	Insecure         *bool    `json:"insecure,omitempty"`          // decorate
+	UDP              *bool    `json:"udp,omitempty"`               // decorate
+	By               string   `json:"by,omitempty"`                // sort: tag | protocol | regex
+	Order            string   `json:"order,omitempty"`             // sort: asc | desc
+	SortPatterns     []string `json:"sort_patterns,omitempty"`     // sort(regex): priority regex list
+	FlagMode         string   `json:"flag_mode,omitempty"`         // flag: add | remove | normalize
+	RenameDuplicates bool     `json:"rename_duplicates,omitempty"` // deduplicate: suffix colliding tags
 }
 
 // SubKeyRef attaches a global delivery key to a subscription. The blacklist of
@@ -67,14 +72,16 @@ type Subscription struct {
 	Name string `json:"name"`
 	// Token mirrors the first attached key's token, kept in sync by the store.
 	// Delivery authenticates against every attached key, not just this one.
-	Token     string         `json:"token"`
-	Keys      []SubKeyRef    `json:"keys,omitempty"`
-	Sources   []string       `json:"sources"` // URLs or local nodes
-	UserAgent string         `json:"user_agent,omitempty"`
-	Pipeline  []PipelineStep `json:"pipeline"`
-	Enabled   bool           `json:"enabled"`
-	CreatedAt int64          `json:"created_at"`
-	UpdatedAt int64          `json:"updated_at"`
+	Token           string         `json:"token"`
+	Keys            []SubKeyRef    `json:"keys,omitempty"`
+	Sources         []string       `json:"sources"`                    // URLs or local nodes
+	DisabledSources []string       `json:"disabled_sources,omitempty"` // exact entries paused without removal
+	StrictSources   bool           `json:"strict_sources,omitempty"`   // fail if any enabled source errors
+	UserAgent       string         `json:"user_agent,omitempty"`
+	Pipeline        []PipelineStep `json:"pipeline"`
+	Enabled         bool           `json:"enabled"`
+	CreatedAt       int64          `json:"created_at"`
+	UpdatedAt       int64          `json:"updated_at"`
 }
 
 // legacyKey is the pre-global wire shape: keys embedded in the subscription
@@ -269,15 +276,19 @@ func (s *Store) promoteLegacy(sub *Subscription, legacy []legacyKey) bool {
 	return changed
 }
 
-// ensureRefs sanitizes a subscription's key references: unknown, empty and
-// duplicate ids are dropped, an empty list gets a default key created (or an
-// existing key with the legacy primary token reused), and Token is re-synced
-// from the first reference. Callers hold the lock (load runs before serving).
 func (s *Store) ensureRefs(sub *Subscription) (bool, error) {
+	return ensureRefsWith(s.keys, sub)
+}
+
+// ensureRefsWith sanitizes a subscription's key references against keys:
+// unknown, empty and duplicate ids are dropped, an empty list gets a default
+// key created (or an existing key with the legacy primary token reused), and
+// Token is re-synced from the first reference. Callers hold the lock.
+func ensureRefsWith(keys map[string]*DeliveryKey, sub *Subscription) (bool, error) {
 	seen := make(map[string]bool, len(sub.Keys))
 	refs := make([]SubKeyRef, 0, len(sub.Keys))
 	for _, r := range sub.Keys {
-		if r.ID == "" || s.keys[r.ID] == nil || seen[r.ID] {
+		if r.ID == "" || keys[r.ID] == nil || seen[r.ID] {
 			continue
 		}
 		seen[r.ID] = true
@@ -295,7 +306,7 @@ func (s *Store) ensureRefs(sub *Subscription) (bool, error) {
 			}
 			token = t
 		}
-		if dup := s.keyByToken(token); dup != nil {
+		if dup := keyByTokenFrom(keys, token); dup != nil {
 			sub.Keys = []SubKeyRef{{ID: dup.ID}}
 		} else {
 			id, err := generateKeyID()
@@ -303,12 +314,12 @@ func (s *Store) ensureRefs(sub *Subscription) (bool, error) {
 				return false, err
 			}
 			now := time.Now().Unix()
-			s.keys[id] = &DeliveryKey{ID: id, Name: "Default", Token: token, CreatedAt: now, UpdatedAt: now}
+			keys[id] = &DeliveryKey{ID: id, Name: "Default", Token: token, CreatedAt: now, UpdatedAt: now}
 			sub.Keys = []SubKeyRef{{ID: id}}
 			created = true
 		}
 	}
-	sub.Token = s.keys[sub.Keys[0].ID].Token
+	sub.Token = keys[sub.Keys[0].ID].Token
 	return created, nil
 }
 
@@ -316,10 +327,14 @@ func (s *Store) ensureRefs(sub *Subscription) (bool, error) {
 // lock; it is used for admin-side uniqueness and migration, never for
 // delivery, which goes through Authenticate.
 func (s *Store) keyByToken(token string) *DeliveryKey {
+	return keyByTokenFrom(s.keys, token)
+}
+
+func keyByTokenFrom(keys map[string]*DeliveryKey, token string) *DeliveryKey {
 	if token == "" {
 		return nil
 	}
-	for _, k := range s.keys {
+	for _, k := range keys {
 		if k.Token == token {
 			return k
 		}
@@ -369,6 +384,9 @@ func cloneSubscription(sub *Subscription) *Subscription {
 	if len(sub.Sources) > 0 {
 		cpy.Sources = append([]string(nil), sub.Sources...)
 	}
+	if len(sub.DisabledSources) > 0 {
+		cpy.DisabledSources = append([]string(nil), sub.DisabledSources...)
+	}
 	if len(sub.Pipeline) > 0 {
 		cpy.Pipeline = make([]PipelineStep, len(sub.Pipeline))
 		for i, step := range sub.Pipeline {
@@ -376,9 +394,22 @@ func cloneSubscription(sub *Subscription) *Subscription {
 			if len(step.Types) > 0 {
 				s.Types = append([]string(nil), step.Types...)
 			}
+			if len(step.Regions) > 0 {
+				s.Regions = append([]string(nil), step.Regions...)
+			}
+			if len(step.ExcludeRegions) > 0 {
+				s.ExcludeRegions = append([]string(nil), step.ExcludeRegions...)
+			}
+			if len(step.SortPatterns) > 0 {
+				s.SortPatterns = append([]string(nil), step.SortPatterns...)
+			}
 			if step.Insecure != nil {
 				b := *step.Insecure
 				s.Insecure = &b
+			}
+			if step.UDP != nil {
+				u := *step.UDP
+				s.UDP = &u
 			}
 			cpy.Pipeline[i] = s
 		}
@@ -459,6 +490,7 @@ func (s *Store) Save(sub *Subscription) error {
 		}
 	}
 	sub.UpdatedAt = now
+	sub.DisabledSources = PruneDisabledSources(sub.Sources, sub.DisabledSources)
 
 	created, err := s.ensureRefs(sub)
 	if err != nil {

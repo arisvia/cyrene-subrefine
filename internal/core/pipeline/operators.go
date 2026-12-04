@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -28,45 +29,99 @@ func RegexRename(nodes []*model.ProxyNode, pattern, repl string) []*model.ProxyN
 	return out
 }
 
+// FilterOptions configures node retention across tag regex, protocol allow-list,
+// and region allow/deny lists.
+type FilterOptions struct {
+	IncludePattern string
+	ExcludePattern string
+	Types          []string
+	Regions        []string
+	ExcludeRegions []string
+}
+
 // Filter retains nodes whose tag matches includePattern but not excludePattern,
 // and whose protocol is in types (empty, or nothing recognizable, = all protocols).
 // Protocol names accept the usual aliases (ss, hy2, wg, ...); unknown entries are
 // dropped rather than treated as a constraint, so a typo can never deliver zero nodes.
 func Filter(nodes []*model.ProxyNode, includePattern, excludePattern string, types ...string) []*model.ProxyNode {
-	var incRe, excRe *regexp.Regexp
-	if includePattern != "" {
-		incRe, _ = regexp.Compile(includePattern)
+	return FilterWithOptions(nodes, FilterOptions{
+		IncludePattern: includePattern,
+		ExcludePattern: excludePattern,
+		Types:          types,
+	})
+}
+
+// FilterWithOptions filters nodes by tag regex, protocol allow-list, and ISO2
+// region allow/deny lists.
+func FilterWithOptions(nodes []*model.ProxyNode, opts FilterOptions) []*model.ProxyNode {
+	keep := buildFilterPredicate(opts)
+	out := make([]*model.ProxyNode, 0, len(nodes))
+	for _, n := range nodes {
+		if keep(n) {
+			out = append(out, n.Clone())
+		}
 	}
-	if excludePattern != "" {
-		excRe, _ = regexp.Compile(excludePattern)
+	return out
+}
+
+func buildFilterPredicate(opts FilterOptions) func(*model.ProxyNode) bool {
+	var incRe, excRe *regexp.Regexp
+	if opts.IncludePattern != "" {
+		incRe, _ = regexp.Compile(opts.IncludePattern)
+	}
+	if opts.ExcludePattern != "" {
+		excRe, _ = regexp.Compile(opts.ExcludePattern)
 	}
 
 	var allowed map[string]bool
-	for _, t := range types {
+	for _, t := range opts.Types {
 		canon, ok := normalizeProtocol(t)
 		if !ok {
 			continue
 		}
 		if allowed == nil {
-			allowed = make(map[string]bool, len(types))
+			allowed = make(map[string]bool, len(opts.Types))
 		}
 		allowed[canon] = true
 	}
 
-	out := make([]*model.ProxyNode, 0, len(nodes))
-	for _, n := range nodes {
+	allowRegions := normalizeRegionSet(opts.Regions)
+	denyRegions := normalizeRegionSet(opts.ExcludeRegions)
+
+	return func(n *model.ProxyNode) bool {
 		if allowed != nil && !allowed[n.Type] {
-			continue
+			return false
 		}
 		if incRe != nil && !incRe.MatchString(n.Tag) {
-			continue
+			return false
 		}
 		if excRe != nil && excRe.MatchString(n.Tag) {
-			continue
+			return false
 		}
-		out = append(out, n.Clone())
+		if allowRegions != nil || denyRegions != nil {
+			region := DetectRegion(n.Tag)
+			if allowRegions != nil && !allowRegions[region] {
+				return false
+			}
+			if denyRegions != nil && region != "" && denyRegions[region] {
+				return false
+			}
+		}
+		return true
 	}
-	return out
+}
+
+func normalizeRegionSet(codes []string) map[string]bool {
+	var set map[string]bool
+	for _, raw := range codes {
+		if c, ok := NormalizeISO2(raw); ok {
+			if set == nil {
+				set = make(map[string]bool, len(codes))
+			}
+			set[c] = true
+		}
+	}
+	return set
 }
 
 // protoAliases maps the spellings operators and users actually type onto the
@@ -94,31 +149,108 @@ func normalizeProtocol(s string) (string, bool) {
 	return canon, ok
 }
 
-// Sort orders nodes in place by tag (default) or protocol, ascending or descending.
+// SortOptions configures node ordering by tag, protocol, or priority regex buckets.
+type SortOptions struct {
+	By       string
+	Order    string
+	Patterns []string
+}
+
+// Sort orders nodes stably by tag (default) or protocol, ascending or descending.
 func Sort(nodes []*model.ProxyNode, by, order string) []*model.ProxyNode {
-	out := append([]*model.ProxyNode(nil), nodes...)
-	key := func(n *model.ProxyNode) string {
-		switch by {
-		case "protocol", "type":
-			return n.Type + "|" + n.Tag
-		default:
-			return n.Tag
+	return SortWithOptions(nodes, SortOptions{By: by, Order: order})
+}
+
+// SortWithOptions returns a stably sorted copy of nodes without mutating the input slice.
+func SortWithOptions(nodes []*model.ProxyNode, opts SortOptions) []*model.ProxyNode {
+	out := make([]*model.ProxyNode, len(nodes))
+	copy(out, nodes)
+	sortByPermutation(len(out), opts, func(i int) *model.ProxyNode { return out[i] }, func(perm []int) {
+		reordered := make([]*model.ProxyNode, len(out))
+		for dst, src := range perm {
+			reordered[dst] = out[src]
 		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if strings.EqualFold(order, "desc") {
-			return key(out[i]) > key(out[j])
-		}
-		return key(out[i]) < key(out[j])
+		out = reordered
 	})
 	return out
 }
 
+func sortByPermutation(n int, opts SortOptions, at func(int) *model.ProxyNode, apply func([]int)) {
+	if n <= 1 {
+		return
+	}
+	perm := make([]int, n)
+	for i := range perm {
+		perm[i] = i
+	}
+	desc := strings.EqualFold(opts.Order, "desc")
+
+	if opts.By == "regex" {
+		compiled := make([]*regexp.Regexp, 0, len(opts.Patterns))
+		for _, p := range opts.Patterns {
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if re, err := regexp.Compile(p); err == nil {
+				compiled = append(compiled, re)
+			}
+		}
+		ranks := make([]int, n)
+		for i := 0; i < n; i++ {
+			tag := at(i).Tag
+			rank := len(compiled)
+			for idx, re := range compiled {
+				if re.MatchString(tag) {
+					rank = idx
+					break
+				}
+			}
+			ranks[i] = rank
+		}
+		sort.SliceStable(perm, func(i, j int) bool {
+			li, lj := perm[i], perm[j]
+			if ranks[li] != ranks[lj] {
+				return ranks[li] < ranks[lj]
+			}
+			if desc {
+				return at(li).Tag > at(lj).Tag
+			}
+			return at(li).Tag < at(lj).Tag
+		})
+		apply(perm)
+		return
+	}
+
+	key := func(node *model.ProxyNode) string {
+		if opts.By == "protocol" || opts.By == "type" {
+			return node.Type + "|" + node.Tag
+		}
+		return node.Tag
+	}
+	sort.SliceStable(perm, func(i, j int) bool {
+		li, lj := perm[i], perm[j]
+		if desc {
+			return key(at(li)) > key(at(lj))
+		}
+		return key(at(li)) < key(at(lj))
+	})
+	apply(perm)
+}
+
+// DeduplicateOptions configures endpoint/credential deduplication and tag disambiguation.
+type DeduplicateOptions struct {
+	RenameDuplicates bool
+}
+
 // Deduplicate removes nodes that are the same endpoint *and* the same identity.
-// Key material is part of the signature: many Cloudflare WARP peers share
-// 162.159.192.1:2408 and differ only by keys, so omitting them would drop every
-// peer but the first.
 func Deduplicate(nodes []*model.ProxyNode) []*model.ProxyNode {
+	return DeduplicateWithOptions(nodes, DeduplicateOptions{})
+}
+
+// DeduplicateWithOptions removes identity duplicates and optionally suffixes
+// remaining nodes whose display tags collide so clients never shadow outbounds.
+func DeduplicateWithOptions(nodes []*model.ProxyNode, opts DeduplicateOptions) []*model.ProxyNode {
 	seen := make(map[string]bool, len(nodes))
 	out := make([]*model.ProxyNode, 0, len(nodes))
 
@@ -130,14 +262,53 @@ func Deduplicate(nodes []*model.ProxyNode) []*model.ProxyNode {
 		seen[sig] = true
 		out = append(out, n.Clone())
 	}
+	if opts.RenameDuplicates {
+		disambiguateTags(out)
+	}
 	return out
 }
 
-// Decorator updates node properties across a slice of nodes.
+func disambiguateTags(nodes []*model.ProxyNode) {
+	reserved := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		if n.Tag != "" {
+			reserved[n.Tag] = true
+		}
+	}
+	firstSeen := make(map[string]bool, len(nodes))
+	nextSeq := make(map[string]int, len(nodes))
+	for _, n := range nodes {
+		base := n.Tag
+		if base == "" {
+			continue
+		}
+		if !firstSeen[base] {
+			firstSeen[base] = true
+			continue
+		}
+		seq := nextSeq[base]
+		if seq < 2 {
+			seq = 2
+		}
+		for {
+			candidate := fmt.Sprintf("%s %02d", base, seq)
+			seq++
+			if !reserved[candidate] {
+				reserved[candidate] = true
+				nextSeq[base] = seq
+				n.Tag = candidate
+				break
+			}
+		}
+	}
+}
+
+// DecoratorOptions updates node properties across a slice of nodes.
 type DecoratorOptions struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Detour      string `json:"detour,omitempty"`
 	Insecure    *bool  `json:"insecure,omitempty"`
+	UDP         *bool  `json:"udp,omitempty"`
 }
 
 func Decorate(nodes []*model.ProxyNode, opts DecoratorOptions) []*model.ProxyNode {
@@ -151,7 +322,12 @@ func Decorate(nodes []*model.ProxyNode, opts DecoratorOptions) []*model.ProxyNod
 			cpy.Detour = opts.Detour
 		}
 		if opts.Insecure != nil {
-			cpy.Insecure = *opts.Insecure
+			b := *opts.Insecure
+			cpy.Insecure = b
+		}
+		if opts.UDP != nil {
+			u := *opts.UDP
+			cpy.UDP = &u
 		}
 		out[i] = cpy
 	}
