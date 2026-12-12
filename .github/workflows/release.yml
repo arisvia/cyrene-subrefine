@@ -22,19 +22,13 @@ jobs:
           cache: 'npm'
           cache-dependency-path: webui/package-lock.json
 
-      - name: Install Console Dependencies
-        working-directory: webui
-        run: npm ci
-
-      - name: Console Typecheck & Tests
+      - name: Install, Verify & Build Console
         working-directory: webui
         run: |
+          npm ci
           npm run typecheck
           npm run test
-
-      - name: Build Console Bundle
-        working-directory: webui
-        run: npm run build
+          npm run build
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -44,6 +38,7 @@ jobs:
 
       - name: Run Go Formatter, Vet & Tests
         run: |
+          if [ -n "$(gofmt -l .)" ]; then echo "Unformatted Go code found:"; gofmt -d .; exit 1; fi
           go vet ./...
           go test -race ./...
 
@@ -68,13 +63,22 @@ jobs:
             exit 1
           fi
 
-      - name: Generate Checksums
+      - name: Generate Checksums and Release Notes
         run: |
           cd dist && sha256sum * > checksums.txt && cd ..
+          VERSION_NUM="${GITHUB_REF_NAME#v}"
+          awk -v ver="${VERSION_NUM}" '
+            index($0, "## [" ver "]") == 1 { flag=1; print; next }
+            index($0, "## [") == 1 && flag { flag=0; exit }
+            flag { print }
+          ' CHANGELOG.md > RELEASE_NOTES.md
+          if [ ! -s RELEASE_NOTES.md ]; then
+            echo "Error: Release notes for ${GITHUB_REF_NAME} not found or empty in CHANGELOG.md"
+            exit 1
+          fi
 
       - name: Create GitHub Release and Upload Assets
         uses: softprops/action-gh-release@v3
         with:
           files: dist/*
-          name: "cyrene-subrefine ${{ github.ref_name }}"
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
