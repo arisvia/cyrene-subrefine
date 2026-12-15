@@ -26,17 +26,19 @@ http://<host>:3000/s/<id>?token=<token>&target=sing-box&full=1&inbounds=mixed,tu
 
 ## 配置项
 
-命令行参数优先于环境变量（`-v` 打印版本）：
+命令行参数优先于环境变量：
 
-| 环境变量 | 参数 | 默认值 | 说明 |
+| 参数 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
-| `CYRENE_HOST` | `-host` | `0.0.0.0` | 监听地址 |
-| `CYRENE_PORT` | `-port` | `3000` | 监听端口 |
-| `CYRENE_DATA_DIR` | `-data` | `./data` | 持久化目录 |
-| `CYRENE_ADMIN_PASSWORD` | - | 空 | 每次启动重置管理密码并吊销旧会话 |
-| `CYRENE_TEMPLATES` | - | 空 | 完整配置模板目录（见 [`templates.example/`](templates.example/)） |
-| `CYRENE_DASHBOARD` | - | 空 | 本地控制台目录（前端调试用） |
-| `CYRENE_TRUST_PROXY` | - | `false` | 信任反代 `X-Forwarded-For` 与 HTTPS |
+| `-host` | `CYRENE_HOST` | `0.0.0.0` | 监听地址 |
+| `-port` | `CYRENE_PORT` | `3000` | 监听端口 |
+| `-data-dir` | `CYRENE_DATA_DIR` | `./data` | 数据目录（数据库与密钥） |
+| `-admin-password` | `CYRENE_ADMIN_PASSWORD` | 空 | 每次启动重置管理密码并吊销旧会话 |
+| `-trust-proxy` | `CYRENE_TRUST_PROXY` | `false` | 信任反代 `X-Forwarded-For` 与 HTTPS |
+| `-templates` | `CYRENE_TEMPLATES` | 空 | 完整配置模板目录（见 [`templates.example/`](templates.example/)） |
+| `-dashboard` | `CYRENE_DASHBOARD` | 空 | 本地控制台目录（前端调试用） |
+| `-v`, `-version` | - | `false` | 打印版本并退出 |
+| `-h`, `-help` | - | `false` | 显示帮助信息 |
 
 ## 开发
 

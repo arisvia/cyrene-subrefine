@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -35,28 +36,16 @@ func tuneRuntime() {
 
 func main() {
 	tuneRuntime()
-	hostFlag := flag.String("host", "", "Server listen host (overrides config)")
-	portFlag := flag.Int("port", 0, "Server listen port (overrides config)")
-	dataDirFlag := flag.String("data", "", "Data directory (overrides config)")
-	verFlag := flag.Bool("v", false, "Print version and exit")
-	flag.Parse()
-
-	if *verFlag {
+	cfg, err := config.Parse(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		os.Exit(2)
+	}
+	if cfg.ShowVersion {
 		fmt.Printf("cyrene-subrefine %s\n", api.Version)
 		os.Exit(0)
-	}
-
-	cfg := config.DefaultConfig()
-	config.LoadFromEnv(cfg)
-
-	if *hostFlag != "" {
-		cfg.Host = *hostFlag
-	}
-	if *portFlag > 0 {
-		cfg.Port = *portFlag
-	}
-	if *dataDirFlag != "" {
-		cfg.DataDir = *dataDirFlag
 	}
 
 	if err := cfg.Validate(); err != nil {

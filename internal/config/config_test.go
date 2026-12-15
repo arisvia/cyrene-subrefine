@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,5 +113,50 @@ func TestValidateRejectsUnreadableTemplatesDir(t *testing.T) {
 	cfg.TemplatesDir = t.TempDir()
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want nil for a real directory", err)
+	}
+}
+
+func TestParseFlags(t *testing.T) {
+	clearEnvPrefixes(t, "CYRENE_")
+	dir := t.TempDir()
+	tmpl := t.TempDir()
+	cfg, err := Parse([]string{
+		"-host", "127.0.0.1",
+		"--port", "3100",
+		"-data-dir", dir,
+		"--admin-password", "secret123",
+		"-trust-proxy",
+		"-templates", tmpl,
+		"-dashboard", "/tmp/ui",
+	})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.Host != "127.0.0.1" || cfg.Port != 3100 || cfg.DataDir != dir ||
+		cfg.AdminPassword != "secret123" || !cfg.TrustProxy ||
+		cfg.TemplatesDir != tmpl || cfg.DashboardDir != "/tmp/ui" {
+		t.Fatalf("unexpected parsed config: %+v", cfg)
+	}
+
+	// Legacy -data flag is intentionally removed.
+	if _, err := Parse([]string{"-data", dir}); err == nil {
+		t.Fatal("expected legacy -data flag to be rejected")
+	}
+}
+
+func TestParseVersionAndHelp(t *testing.T) {
+	clearEnvPrefixes(t, "CYRENE_")
+	for _, flagName := range []string{"-v", "-version"} {
+		cfg, err := Parse([]string{flagName})
+		if err != nil {
+			t.Fatalf("Parse(%s): %v", flagName, err)
+		}
+		if !cfg.ShowVersion {
+			t.Fatalf("Parse(%s): ShowVersion = false", flagName)
+		}
+	}
+	_, err := Parse([]string{"-h"})
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("Parse(-h) err = %v, want flag.ErrHelp", err)
 	}
 }
