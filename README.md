@@ -1,4 +1,6 @@
-# cyrene-subrefine
+![Cyrene Subrefine](docs/assets/banner.jpg)
+
+# Cyrene Subrefine
 
 单二进制、低内存（~15MB）的代理订阅聚合与分发服务。Go 1.27 + 内嵌 SolidJS (`cyrene-ui`) 控制台。
 
