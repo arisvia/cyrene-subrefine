@@ -1,6 +1,9 @@
 package emitter
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // FamilyOptions describes what the console may offer for one client family:
 // whether a full-config template is loaded, and which inbound kinds it
@@ -23,6 +26,78 @@ type FullOptions struct {
 	// (sing-box prefer_ipv4, Clash ipv6: true), false => IPv4-only. nil leaves
 	// the template's own setting intact.
 	IPv6 *bool
+	// Platform names the client platform the config is being delivered to.
+	// Recognised values: "linux", "macos", "windows", "android", "ios", "openwrt".
+	// Keys the template marks as platform-conditional (see platformKey) are
+	// kept only when they list this platform; an empty Platform keeps them all.
+	Platform string
+}
+
+// platformKey is the template-side marker for platform-conditional keys.
+// A template declares it beside the keys it guards, mapping each guarded
+// sibling key to the platforms that keep it:
+//
+//	"route": {
+//	  "final": "Available",
+//	  "default_mark": "0xff",
+//	  "$platform": { "default_mark": ["linux", "openwrt"] }
+//	}
+//
+// A platform named in a key's list keeps it; any other platform drops it, and
+// the guard itself never ships. Unguarded siblings (final, rules, ...) are
+// always kept. This exists because some keys are meaningful on one platform
+// and dead or harmful on another — route.default_mark feeds the tproxy OUTPUT
+// chain on Linux/OpenWrt, while Windows and Android have no such chain.
+const platformKey = "$platform"
+
+// applyPlatform resolves every "$platform" guard in the document, dropping the
+// guarded keys the requested platform does not list. An empty platform keeps
+// every guarded key, so a bare &full=1 still yields the template as authored.
+// Nested guards are handled depth-first so a guarded subtree can itself contain
+// guards. Returns the number of keys dropped, for diagnostics.
+func applyPlatform(node any, platform string) int {
+	dropped := 0
+	switch v := node.(type) {
+	case map[string]any:
+		if guard, ok := v[platformKey].(map[string]any); ok {
+			delete(v, platformKey)
+			if platform != "" {
+				for key, platforms := range guard {
+					if _, present := v[key]; !present {
+						continue
+					}
+					if !platformListed(platforms, platform) {
+						delete(v, key)
+						dropped++
+					}
+				}
+			}
+		}
+		for _, child := range v {
+			dropped += applyPlatform(child, platform)
+		}
+	case []any:
+		for _, child := range v {
+			dropped += applyPlatform(child, platform)
+		}
+	}
+	return dropped
+}
+
+// platformListed reports whether want appears in a guard entry's platform
+// list, case-insensitively. A malformed entry (not a list of strings) matches
+// nothing, so a typo cannot silently keep a platform-specific key everywhere.
+func platformListed(platforms any, want string) bool {
+	list, ok := platforms.([]any)
+	if !ok {
+		return false
+	}
+	for _, p := range list {
+		if s, ok := p.(string); ok && strings.EqualFold(s, want) {
+			return true
+		}
+	}
+	return false
 }
 
 // managedInbounds are the inbound kinds the option switch controls. Everything

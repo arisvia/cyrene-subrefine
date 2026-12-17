@@ -97,7 +97,7 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := DetectTarget(r)
-	wantFull, inbounds, ipv6 := resolveFull(r)
+	wantFull, inbounds, ipv6, platform := resolveFull(r)
 
 	switch target {
 	case TargetSingbox:
@@ -111,7 +111,7 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.deliverTarget(w, subID, wantFull, tmpl != nil, "singbox", "sing-box", "application/json; charset=utf-8",
 			func() ([]byte, error) {
-				return tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
+				return tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6, platform))
 			},
 			func() ([]byte, error) { return emitter.ToSingboxJSON(nodes) },
 			"singbox",
@@ -126,7 +126,7 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.deliverTarget(w, subID, wantFull, tmpl != nil, "clash", "clash", "text/yaml; charset=utf-8",
 			func() ([]byte, error) {
-				return tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6))
+				return tmpl.Render(nodes, fullOptionsFor(tmpl.InboundOptions(), inbounds, ipv6, platform))
 			},
 			func() ([]byte, error) { return emitter.ToClashYAML(nodes) },
 			"clash",

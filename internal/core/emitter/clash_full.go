@@ -162,6 +162,7 @@ func (t *ClashFullTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) (
 		}
 	}
 	applyClashIPv6(doc, opts.IPv6)
+	applyPlatform(doc, opts.Platform)
 
 	// Same leak guard as sing-box: a marker outside the two expansion sites
 	// would reach the client as a dangling group member.

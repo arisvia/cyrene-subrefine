@@ -167,6 +167,7 @@ func (t *SingboxTemplate) Render(nodes []*model.ProxyNode, opts FullOptions) ([]
 		doc["inbounds"] = kept
 	}
 	applySingboxIPv6(doc, opts.IPv6)
+	applyPlatform(doc, opts.Platform)
 
 	// A marker may only legitimately appear as an injection point or a group
 	// reference; anything still present means the template referenced nodes

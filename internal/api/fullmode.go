@@ -15,9 +15,11 @@ import (
 //	&inbounds=mixed,tun     which inbounds to keep (absent => every one the
 //	                        template declares)
 //	&ipv6=1|0               force the IPv6 posture (absent => template default)
+//	&platform=openwrt       client platform, for template keys guarded by
+//	                        "$platform" (absent => keep every guarded key)
 //
 // want is false for the plain fragment form.
-func resolveFull(r *http.Request) (want bool, inbounds []string, ipv6 *bool) {
+func resolveFull(r *http.Request) (want bool, inbounds []string, ipv6 *bool, platform string) {
 	q := r.URL.Query()
 	switch strings.ToLower(q.Get("full")) {
 	case "1", "true", "yes":
@@ -41,17 +43,18 @@ func resolveFull(r *http.Request) (want bool, inbounds []string, ipv6 *bool) {
 		b := v == "1" || strings.EqualFold(v, "true")
 		ipv6 = &b
 	}
+	platform = strings.ToLower(strings.TrimSpace(q.Get("platform")))
 	return
 }
 
 // fullOptionsFor fills the "keep everything the template declares" default
 // when the URL omitted &inbounds, so a bare &full=1 still yields a loadable
 // config instead of one with every managed inbound stripped.
-func fullOptionsFor(tmplInbounds []string, sel []string, ipv6 *bool) emitter.FullOptions {
+func fullOptionsFor(tmplInbounds []string, sel []string, ipv6 *bool, platform string) emitter.FullOptions {
 	if sel == nil {
 		sel = tmplInbounds
 	}
-	return emitter.FullOptions{Inbounds: sel, IPv6: ipv6}
+	return emitter.FullOptions{Inbounds: sel, IPv6: ipv6, Platform: platform}
 }
 
 // handleAdminTemplates reports, per family, whether a full-config template is
