@@ -26,7 +26,24 @@ export interface DeliveryOpts {
   inbounds?: string[]
   /** force IPv6 posture; undefined leaves the template default */
   ipv6?: boolean
+  /** client platform, for template keys guarded by "$platform"; undefined
+   *  keeps every guarded key (the server's backward-compatible default) */
+  platform?: DeliveryPlatform
 }
+
+/** Platforms a template's "$platform" guard can name. "openwrt" and "linux"
+ *  keep route.default_mark (a tproxy OUTPUT chain exists); the rest have no
+ *  such chain, so the key is dropped for them. */
+export const DELIVERY_PLATFORMS = [
+  { value: 'openwrt', label: 'OpenWrt' },
+  { value: 'linux', label: 'Linux' },
+  { value: 'macos', label: 'macOS' },
+  { value: 'windows', label: 'Windows' },
+  { value: 'android', label: 'Android' },
+  { value: 'ios', label: 'iOS' },
+] as const
+
+export type DeliveryPlatform = (typeof DELIVERY_PLATFORMS)[number]['value']
 
 /**
  * Absolute delivery URL. The sub token rides in the query because that is what
@@ -42,6 +59,9 @@ export function deliveryUrl(id: string, token: string, target: DeliveryTarget, o
       q.set('inbounds', opts.inbounds.length ? opts.inbounds.join(',') : 'none')
     }
     if (opts.ipv6 !== undefined) q.set('ipv6', opts.ipv6 ? '1' : '0')
+    // An empty platform means "keep every guarded key", which is what the
+    // server does when the param is absent — so omit it rather than send "".
+    if (opts.platform) q.set('platform', opts.platform)
   }
   return `${location.origin}/s/${encodeURIComponent(id)}?${q.toString()}`
 }

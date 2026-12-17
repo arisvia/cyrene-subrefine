@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DELIVERY_OPTIONS, deliveryUrl } from '../sublinks'
+import { DELIVERY_OPTIONS, DELIVERY_PLATFORMS, deliveryUrl } from '../sublinks'
 
 describe('deliveryUrl', () => {
   it('encodes tokens that carry URL-active characters', () => {
@@ -21,5 +21,24 @@ describe('deliveryUrl', () => {
 
     const empty = deliveryUrl('hk', 't', 'sing-box', { full: true, inbounds: [] })
     expect(empty).toContain('inbounds=none')
+  })
+
+  it('carries the platform so the server can resolve $platform guards', () => {
+    const url = deliveryUrl('hk', 't', 'sing-box', { full: true, platform: 'openwrt' })
+    expect(url).toContain('platform=openwrt')
+  })
+
+  it('omits the platform when unset, leaving the server default of keeping every guarded key', () => {
+    expect(deliveryUrl('hk', 't', 'sing-box', { full: true })).not.toContain('platform=')
+  })
+
+  it('never emits a platform on the fragment form, which has no template to guard', () => {
+    expect(deliveryUrl('hk', 't', 'sing-box', { platform: 'windows' })).not.toContain('platform=')
+  })
+
+  it('offers only platforms the templates can name', () => {
+    expect(DELIVERY_PLATFORMS.map(p => p.value)).toEqual([
+      'openwrt', 'linux', 'macos', 'windows', 'android', 'ios',
+    ])
   })
 })

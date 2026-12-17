@@ -1,7 +1,7 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal } from 'solid-js'
 import { useI18n } from '@/i18n'
 import { Button, Modal, Segmented, Checkbox, IconClipboard, copyToClipboard, toast } from 'cyrene-ui'
-import { DELIVERY_OPTIONS, deliveryUrl, type DeliveryTarget } from '@/lib/sublinks'
+import { DELIVERY_OPTIONS, DELIVERY_PLATFORMS, deliveryUrl, type DeliveryPlatform, type DeliveryTarget } from '@/lib/sublinks'
 import { useTemplatesStore } from '@/stores/templates'
 import { useKeysStore } from '@/stores/keys'
 import { maskKey } from '@/lib/format'
@@ -37,6 +37,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
   const [full, setFull] = createSignal(false)
   const [inbounds, setInbounds] = createSignal<string[]>([])
   const [ipv6, setIpv6] = createSignal(true)
+  const [platform, setPlatform] = createSignal<DeliveryPlatform>('openwrt')
 
   function familyFor(tg: DeliveryTarget): FamilyOptions {
     const o = templates.options()
@@ -81,6 +82,17 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
     }
   }
 
+  // Picking a platform is really picking an inbound preset: OpenWrt runs
+  // tproxy (the transparent-proxy gateway), everything else runs TUN. Ticking
+  // the matching inbound keeps the link coherent instead of shipping, say, a
+  // tproxy-only config to Windows.
+  function choosePlatform(next: DeliveryPlatform) {
+    setPlatform(next)
+    const kinds = family().inbounds
+    const want = next === 'openwrt' || next === 'linux' ? 'tproxy' : 'tun'
+    if (kinds.includes(want)) setInbounds([want])
+  }
+
   function toggleInbound(kind: string, on: boolean) {
     const cur = inbounds()
     setInbounds(on ? [...cur, kind] : cur.filter(x => x !== kind))
@@ -89,7 +101,12 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
   const token = () => keysPool.byId(keyId())?.token ?? props.sub?.token ?? ''
   const url = createMemo(() =>
     props.sub
-      ? deliveryUrl(props.sub.id, token(), target(), { full: full(), inbounds: inbounds(), ipv6: ipv6() })
+      ? deliveryUrl(props.sub.id, token(), target(), {
+          full: full(),
+          inbounds: inbounds(),
+          ipv6: ipv6(),
+          platform: platform(),
+        })
       : '')
 
   const copy = async () => {
@@ -164,6 +181,15 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
               </div>
 
               <Show when={full()}>
+                <div>
+                  <div class="pb-1.5 text-xs text-muted">{t('delivery.platform')}</div>
+                  <Segmented
+                    class="w-full"
+                    value={platform()}
+                    onChange={choosePlatform}
+                    options={DELIVERY_PLATFORMS.map(p => ({ value: p.value, label: p.label }))}
+                  />
+                </div>
                 <Show when={family().inbounds.length}>
                   <div>
                     <div class="pb-1.5 text-xs text-muted">{t('delivery.inbounds')}</div>
@@ -186,6 +212,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
                   onChange={setIpv6}
                 />
                 <div class="text-2xs text-faint">{t('delivery.fullHint')}</div>
+                <div class="text-2xs text-faint">{t('delivery.platformHint')}</div>
               </Show>
             </div>
           </Show>
