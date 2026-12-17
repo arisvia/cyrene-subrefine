@@ -1,6 +1,6 @@
 export const zhCN = {
   common: {
-    docTitle: 'Cyrene Subrefine 控制台',
+    docTitle: 'Cyrene Subrefine',
     save: '保存',
     cancel: '取消',
     close: '关闭',

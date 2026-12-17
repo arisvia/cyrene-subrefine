@@ -2,7 +2,7 @@ import type { TranslationDict } from './types'
 
 export const enUS: TranslationDict = {
   common: {
-    docTitle: 'Cyrene Subrefine Console',
+    docTitle: 'Cyrene Subrefine',
     save: 'Save',
     cancel: 'Cancel',
     close: 'Close',
