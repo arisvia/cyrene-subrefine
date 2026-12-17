@@ -8,7 +8,8 @@ export interface KeysStore {
   loading: () => boolean
   error: () => string
   byId: (id: string) => AdminKey | undefined
-  load: () => Promise<void>
+  load: (force?: boolean) => Promise<void>
+  invalidate: () => void
   create: (name: string, token?: string) => Promise<AdminKey | null>
   update: (id: string, patch: { name?: string; token?: string }) => Promise<AdminKey | null>
   remove: (id: string, cascade?: boolean) => Promise<boolean>
@@ -88,6 +89,12 @@ function createKeysStore(): KeysStore {
     }
   }
 
+  function invalidate() {
+    storeEpoch++
+    inFlight = null
+    setLoaded(false)
+  }
+
   function clear() {
     storeEpoch++
     inFlight = null
@@ -96,7 +103,7 @@ function createKeysStore(): KeysStore {
     setError('')
   }
 
-  return { keys, loading, error, byId: id => keys().find(k => k.id === id), load, create, update, remove, clear }
+  return { keys, loading, error, byId: id => keys().find(k => k.id === id), load, invalidate, create, update, remove, clear }
 }
 
 let store: KeysStore | undefined

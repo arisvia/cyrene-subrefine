@@ -1,6 +1,7 @@
 import { createRoot, createSignal, createMemo, untrack, type Accessor } from 'solid-js'
 import { api, apiDelete, apiPost } from '@/lib/api'
 import type { NodePreview, PipelineCompare, ProxyNode, SourceInfo, Subscription, SubscriptionInfo } from '@/types/domain'
+import { useKeysStore } from './keys'
 
 export interface PreviewState {
   loading: boolean
@@ -119,6 +120,7 @@ function createSubscriptionsStore(): SubscriptionsStore {
       storeEpoch++
       inFlight.clear()
       setPreviews({})
+      useKeysStore().invalidate()
       await load(true)
       return true
     } catch {
@@ -134,6 +136,7 @@ function createSubscriptionsStore(): SubscriptionsStore {
       const next = { ...previews() }
       delete next[id]
       setPreviews(next)
+      useKeysStore().invalidate()
       await load(true)
       return true
     } catch {

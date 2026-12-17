@@ -83,8 +83,8 @@ export const DataPanel: Component = () => {
         backup: parsed,
       }, { silent: true })
       setRestoreFile(null)
-      subsStore.invalidate()
-      await Promise.all([subsStore.load(true), keysStore.load()])
+      subsStore.clear()
+      await Promise.all([subsStore.load(true), keysStore.load(true)])
       toast.success(t('settings.dataSection.restoreSuccess', {
         subs: res.subscriptions,
         keys: res.keys,

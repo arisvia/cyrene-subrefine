@@ -88,6 +88,8 @@ const KeysPage: Component = () => {
   // before anything uses it, and "which subscription may this key fetch" is a
   // question about the key. The subscription's own modal edits the same list.
   const toggleAttach = async (k: AdminKey, sub: Subscription, on: boolean) => {
+    // A subscription must keep at least one delivery key; disallow detaching the sole key.
+    if (!on && (sub.keys?.length ?? 0) <= 1) return
     setBusy(k.id)
     const refs = (sub.keys ?? []).filter(r => r.id !== k.id)
     const ok = await subs.save({
@@ -97,7 +99,9 @@ const KeysPage: Component = () => {
     setBusy('')
     if (ok) {
       toast.success(on ? t('keys.attached', { sub: sub.id }) : t('keys.detached', { sub: sub.id }))
-      void store.load()
+      // in_use is derived server-side, so the list has to be refetched; a
+      // plain load() would early-return on the already-loaded flag.
+      void store.load(true)
     }
   }
 
@@ -205,15 +209,18 @@ const KeysPage: Component = () => {
                   <span class="text-faint">{t('keys.noSubs')}</span>
                 }>
                   <For each={subs.subs()}>
-                    {sub => (
+                    {sub => {
+                      const attached = () => k.in_use.includes(sub.id)
+                      const soleKey = () => attached() && (sub.keys?.length ?? 0) <= 1
+                      return (
                       <span class="flex items-center gap-1">
                         <Checkbox
-                          checked={k.in_use.includes(sub.id)}
-                          disabled={busy() === k.id}
+                          checked={attached()}
+                          disabled={busy() === k.id || soleKey()}
                           onChange={on => void toggleAttach(k, sub, on)}
                           label={<span class="text-foreground">{sub.id}</span>}
                         />
-                        <Show when={k.in_use.includes(sub.id)}>
+                        <Show when={attached()}>
                           <button
                             type="button"
                             class="text-faint hover:text-foreground"
@@ -225,7 +232,8 @@ const KeysPage: Component = () => {
                           </button>
                         </Show>
                       </span>
-                    )}
+                      )
+                    }}
                   </For>
                 </Show>
               </div>

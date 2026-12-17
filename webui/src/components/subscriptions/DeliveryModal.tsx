@@ -57,6 +57,7 @@ export const DeliveryModal: Component<DeliveryModalProps> = props => {
     setInbounds([])
     setIpv6(true)
     void templates.load()
+    void keysPool.load()
   })
 
   // Switching format keeps the full selection only if the new family has a

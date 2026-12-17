@@ -99,7 +99,7 @@ const Subscriptions: Component = () => {
     toast.success(t('subs.saved'))
     closeOverlays()
     // Warm the preview so the card shows real node counts immediately.
-    void store.runPreview(sub.id, true)
+    if (sub.enabled) void store.runPreview(sub.id, true)
   }
 
   const remove = async (sub: Subscription) => {
