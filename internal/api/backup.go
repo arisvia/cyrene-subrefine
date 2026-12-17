@@ -107,10 +107,11 @@ func (s *Server) handleAdminRestoreBackup(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		if req.Backup.Redacted {
-			if prev := existingByID[sub.ID]; prev != nil && model.HasRedactedSource(sub.Sources) {
+			hasRedacted := model.HasRedactedSource(sub.Sources) || model.HasRedactedSource(sub.DisabledSources)
+			if prev := existingByID[sub.ID]; prev != nil && hasRedacted {
 				sub.Sources = prev.Sources
 				sub.DisabledSources = prev.DisabledSources
-			} else if model.HasRedactedSource(sub.Sources) {
+			} else if hasRedacted {
 				writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("subscription %q has redacted sources and does not exist locally", sub.ID))
 				return
 			}

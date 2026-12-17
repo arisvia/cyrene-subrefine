@@ -56,8 +56,8 @@ func (s *Server) handleSubscribe(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
 		// Allow token passed in Authorization: Bearer <token>
-		if parts := strings.SplitN(r.Header.Get("Authorization"), " ", 2); len(parts) == 2 {
-			token = parts[1]
+		if parts := strings.SplitN(r.Header.Get("Authorization"), " ", 2); len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			token = strings.TrimSpace(parts[1])
 		}
 	}
 

@@ -105,7 +105,7 @@ func RedactSource(src string, backupStyle bool) string {
 // HasRedactedSource reports whether any source entry carries a redacted backup marker.
 func HasRedactedSource(list []string) bool {
 	for _, s := range list {
-		if strings.Contains(s, "://<redacted>") || s == "<inline-redacted>" || strings.Contains(s, backupRedactedQuery) {
+		if strings.Contains(s, "://<redacted>") || strings.Contains(s, "://redacted@") || s == "<inline-redacted>" || strings.Contains(s, backupRedactedQuery) {
 			return true
 		}
 	}

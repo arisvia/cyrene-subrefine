@@ -86,6 +86,16 @@ func (s *Store) RestoreSnapshot(keys []*DeliveryKey, subs []*Subscription, mode 
 		report.Subscriptions++
 	}
 
+	// Keep mirrored primary tokens in sync for untouched subscriptions when
+	// merge mode rotates an existing key's token.
+	for _, sub := range nextSubs {
+		if len(sub.Keys) > 0 {
+			if k := nextKeys[sub.Keys[0].ID]; k != nil {
+				sub.Token = k.Token
+			}
+		}
+	}
+
 	prevKeys, prevSubs := s.keys, s.subs
 	s.keys, s.subs = nextKeys, nextSubs
 	if err := s.saveKeys(); err != nil {

@@ -130,4 +130,30 @@ func TestAPICompareBackupAndTemplateReload(t *testing.T) {
 			t.Fatalf("full replace failed: %d (%s)", fullReplace.Code, fullReplace.Body.String())
 		}
 	})
+
+	t.Run("RedactedBasicAuthSourcePreservedOnMerge", func(t *testing.T) {
+		if err := st.Save(&storage.Subscription{
+			ID:      "s-basic",
+			Name:    "Basic Auth Sub",
+			Keys:    []storage.SubKeyRef{{ID: "k1"}},
+			Sources: []string{"https://user:secretpass@airport.example/sub"},
+			Enabled: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		redRec := httptest.NewRecorder()
+		h.ServeHTTP(redRec, authed(http.MethodGet, "/api/admin/backup?redact=1", "", cookie))
+		if redRec.Code != http.StatusOK || strings.Contains(redRec.Body.String(), "secretpass") {
+			t.Fatalf("redacted backup leaked basic auth password or failed: %d", redRec.Code)
+		}
+		mergeRec := httptest.NewRecorder()
+		h.ServeHTTP(mergeRec, authed(http.MethodPost, "/api/admin/restore", `{"mode":"merge","backup":`+redRec.Body.String()+`}`, cookie))
+		if mergeRec.Code != http.StatusOK {
+			t.Fatalf("merge redacted basic auth failed: %d (%s)", mergeRec.Code, mergeRec.Body.String())
+		}
+		got, err := st.Get("s-basic")
+		if err != nil || len(got.Sources) != 1 || got.Sources[0] != "https://user:secretpass@airport.example/sub" {
+			t.Fatalf("basic auth source not preserved: %+v err=%v", got, err)
+		}
+	})
 }

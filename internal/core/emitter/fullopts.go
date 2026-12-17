@@ -59,16 +59,18 @@ func applyPlatform(node any, platform string) int {
 	dropped := 0
 	switch v := node.(type) {
 	case map[string]any:
-		if guard, ok := v[platformKey].(map[string]any); ok {
+		if rawGuard, exists := v[platformKey]; exists {
 			delete(v, platformKey)
-			if platform != "" {
-				for key, platforms := range guard {
-					if _, present := v[key]; !present {
-						continue
-					}
-					if !platformListed(platforms, platform) {
-						delete(v, key)
-						dropped++
+			if guard, ok := rawGuard.(map[string]any); ok {
+				if platform != "" {
+					for key, platforms := range guard {
+						if _, present := v[key]; !present {
+							continue
+						}
+						if !platformListed(platforms, platform) {
+							delete(v, key)
+							dropped++
+						}
 					}
 				}
 			}

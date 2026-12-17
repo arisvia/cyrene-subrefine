@@ -143,3 +143,28 @@ func TestPlatformIgnoresMalformedGuardEntry(t *testing.T) {
 		t.Error("malformed guard entry matched a platform; it must not")
 	}
 }
+
+// A non-map $platform value must still be stripped so it never leaks into the output.
+func TestPlatformStripsMalformedNonMapGuard(t *testing.T) {
+	tmpl, err := LoadSingboxTemplate([]byte(`{
+  "outbounds": [
+    {"type": "direct", "tag": "Direct"},
+    {"type": "direct", "tag": "@cyrene-subrefine"}
+  ],
+  "route": {"final": "Direct", "$platform": null}
+}`))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	nodes := []*model.ProxyNode{{
+		Tag: "n1", Type: model.ProtoShadowsocks,
+		Server: "1.2.3.4", Port: 443, Method: "aes-128-gcm", Password: "p",
+	}}
+	data, err := tmpl.Render(nodes, FullOptions{Inbounds: []string{}, Platform: "windows"})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Contains(string(data), platformKey) {
+		t.Errorf("non-map %s leaked into delivered config", platformKey)
+	}
+}

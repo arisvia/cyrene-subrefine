@@ -59,6 +59,20 @@ func TestBackupExportAndRestore(t *testing.T) {
 		t.Fatalf("live token not preserved on merge: %+v err=%v", kAfter, err)
 	}
 
+	// Merge rotating a key token without listing untouched subscriptions must
+	// still sync the mirrored primary Token on those subscriptions.
+	rotatedKey := &storage.DeliveryKey{ID: "k1", Name: "Alice Rotated", Token: "secret-alice-v2"}
+	if _, err := st.RestoreSnapshot([]*storage.DeliveryKey{rotatedKey}, nil, "merge"); err != nil {
+		t.Fatalf("merge key rotation: %v", err)
+	}
+	subAfter, err := st.Get("sub1")
+	if err != nil {
+		t.Fatalf("get sub1 after merge key rotation: %v", err)
+	}
+	if subAfter.Token != "secret-alice-v2" {
+		t.Fatalf("untouched subscription token = %q, want %q", subAfter.Token, "secret-alice-v2")
+	}
+
 	// Failed replace must roll back and leave existing data intact.
 	badSub := &storage.Subscription{ID: "bad id with spaces", Sources: []string{"ss://a@1.1.1.1:8388"}}
 	if _, err := st.RestoreSnapshot(keys, []*storage.Subscription{badSub}, "replace"); err == nil {
