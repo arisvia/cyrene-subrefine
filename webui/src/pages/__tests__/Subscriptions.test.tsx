@@ -25,7 +25,7 @@ describe('Subscriptions page', () => {
     resetAuthStoreForTesting()
   })
 
-  it('keeps an added pipeline step in the editor', async () => {
+  it('keeps an added pipeline step in the operator modal', async () => {
     global.fetch = vi.fn().mockImplementation((path: string) => {
       const target = String(path)
       if (target.endsWith('/nodes')) return Promise.resolve(json({ id: 'hk', count: 1, nodes: [] }))
@@ -38,8 +38,8 @@ describe('Subscriptions page', () => {
       </MemoryRouter>
     ))
 
-    await waitFor(() => expect(screen.queryAllByLabelText('编辑').length).toBeGreaterThan(0))
-    fireEvent.click(screen.getAllByLabelText('编辑')[0])
+    await waitFor(() => expect(screen.queryAllByLabelText('编排算子 · hk').length).toBeGreaterThan(0))
+    fireEvent.click(screen.getAllByLabelText('编排算子 · hk')[0])
     await waitFor(() => expect(screen.getByText('添加算子')).toBeTruthy())
 
     fireEvent.click(screen.getByText('添加算子'))
@@ -96,7 +96,7 @@ describe('Subscriptions page', () => {
     expect(nodeCalls).toHaveLength(0)
   })
 
-  it('opens the editor for ?edit=<id> once async subscription load settles', async () => {
+  it('opens the sources modal for ?edit=<id> once async subscription load settles', async () => {
     const gate = Promise.withResolvers<unknown>()
     global.fetch = vi.fn().mockImplementation((path: string) => {
       if (String(path).includes('/nodes')) return Promise.resolve(json({ id: 'hk', count: 0, nodes: [] }))
@@ -113,6 +113,6 @@ describe('Subscriptions page', () => {
     ))
 
     gate.resolve(json([hk]))
-    await waitFor(() => expect(screen.getByText('编辑订阅：hk')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('订阅源 · hk')).toBeTruthy())
   })
 })

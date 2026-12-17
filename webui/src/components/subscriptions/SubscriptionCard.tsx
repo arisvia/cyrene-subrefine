@@ -5,7 +5,7 @@ import { formatPipelineChain, maskKey, timeAgo, timeUnitsFor } from '@/lib/forma
 import { DELIVERY_OPTIONS, type DeliveryTarget } from '@/lib/sublinks'
 import {
   Badge, Button, Card, IconButton,
-  IconEdit, IconEye, IconLink, IconTrash, IconZap,
+  IconEdit, IconEye, IconKey, IconLink, IconTrash, IconZap,
 } from 'cyrene-ui'
 import { AccountUsageSummary } from './AccountUsageSummary'
 import type { Subscription } from '@/types/domain'
@@ -13,7 +13,12 @@ import type { Subscription } from '@/types/domain'
 export interface SubscriptionCardProps {
   sub: Subscription
   onPreview: (id: string) => void
-  onEdit: (id: string) => void
+  /** upstream side: identity + source list */
+  onSources: (id: string) => void
+  /** operator chain */
+  onPipeline: (id: string) => void
+  /** delivery side: key attachments + per-key node blacklist */
+  onKeys: (id: string) => void
   onToggleEnabled: (sub: Subscription) => void
   onRemove: (sub: Subscription) => void
   onDelivery: (sub: Subscription, target: DeliveryTarget) => void
@@ -55,9 +60,20 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = props => {
             onClick={() => props.onPreview(props.sub.id)}>
             <IconEye size={14} />
           </IconButton>
-          <IconButton size="sm" aria-label={t('common.edit')} title={t('common.edit')}
-            onClick={() => props.onEdit(props.sub.id)}>
+          <IconButton size="sm" aria-label={t('subs.sourcesTitle', { id: props.sub.id })}
+            title={t('subs.openSources')}
+            onClick={() => props.onSources(props.sub.id)}>
             <IconEdit size={14} />
+          </IconButton>
+          <IconButton size="sm" aria-label={t('subs.pipelineTitle', { id: props.sub.id })}
+            title={t('subs.openPipeline')}
+            onClick={() => props.onPipeline(props.sub.id)}>
+            <IconZap size={14} />
+          </IconButton>
+          <IconButton size="sm" aria-label={t('subs.keysTitle', { id: props.sub.id })}
+            title={t('subs.openKeys')}
+            onClick={() => props.onKeys(props.sub.id)}>
+            <IconKey size={14} />
           </IconButton>
           <Button size="sm" variant="ghost" onClick={() => props.onToggleEnabled(props.sub)}>
             {props.sub.enabled ? t('common.disable') : t('common.enable')}

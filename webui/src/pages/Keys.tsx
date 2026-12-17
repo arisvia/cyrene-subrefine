@@ -1,25 +1,30 @@
 import { type Component, For, Show, createSignal, onMount } from 'solid-js'
 import { useI18n } from '@/i18n'
 import { useKeysStore } from '@/stores/keys'
+import { useSubscriptionsStore } from '@/stores/subscriptions'
 import {
-  Badge, Button, Card, Empty, IconButton, Input, PageHeader, Skeleton,
+  Badge, Button, Card, Checkbox, Empty, IconButton, Input, PageHeader, Skeleton,
   IconCheck, IconClipboard, IconClose, IconEdit, IconEye, IconKey, IconRotateCcw, IconTrash,
   modal, toast, copyToClipboard,
 } from 'cyrene-ui'
 import { maskKey } from '@/lib/format'
 import { deliveryUrl } from '@/lib/sublinks'
-import type { AdminKey } from '@/types/domain'
+import type { AdminKey, Subscription } from '@/types/domain'
 
 const KeysPage: Component = () => {
   const { t } = useI18n()
   const store = useKeysStore()
+  const subs = useSubscriptionsStore()
   const [newName, setNewName] = createSignal('')
   const [busy, setBusy] = createSignal('')
   const [revealed, setRevealed] = createSignal<Record<string, boolean>>({})
   const [editingId, setEditingId] = createSignal('')
   const [editName, setEditName] = createSignal('')
 
-  onMount(() => { void store.load() })
+  onMount(() => {
+    void store.load()
+    void subs.load()
+  })
 
   const create = async () => {
     const name = newName().trim()
@@ -77,6 +82,23 @@ const KeysPage: Component = () => {
 
   const copyToken = async (k: AdminKey) => {
     if (await copyToClipboard(k.token)) toast.success(t('keys.tokenCopied'))
+  }
+
+  // Attaching from the key side is the natural direction: a fresh token exists
+  // before anything uses it, and "which subscription may this key fetch" is a
+  // question about the key. The subscription's own modal edits the same list.
+  const toggleAttach = async (k: AdminKey, sub: Subscription, on: boolean) => {
+    setBusy(k.id)
+    const refs = (sub.keys ?? []).filter(r => r.id !== k.id)
+    const ok = await subs.save({
+      ...sub,
+      keys: on ? [...refs, { id: k.id, disabled: [] }] : refs,
+    })
+    setBusy('')
+    if (ok) {
+      toast.success(on ? t('keys.attached', { sub: sub.id }) : t('keys.detached', { sub: sub.id }))
+      void store.load()
+    }
   }
 
   const copyLink = async (k: AdminKey, subId: string) => {
@@ -177,21 +199,32 @@ const KeysPage: Component = () => {
                 </IconButton>
               </div>
 
-              <div class="flex flex-wrap items-center gap-1.5 text-xs">
-                <Show when={k.in_use.length} fallback={
-                  <span class="text-faint">{t('keys.notInUse')}</span>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+                <span class="text-muted">{t('keys.attachedTo')}:</span>
+                <Show when={subs.subs().length} fallback={
+                  <span class="text-faint">{t('keys.noSubs')}</span>
                 }>
-                  <span class="text-muted">{t('keys.inUse')}:</span>
-                  <For each={k.in_use}>
-                    {id => (
-                      <button
-                        type="button"
-                        class="pill hover:text-foreground"
-                        title={t('keys.copyLinkFor', { id })}
-                        onClick={() => void copyLink(k, id)}
-                      >
-                        {id} <IconClipboard size={11} class="inline" />
-                      </button>
+                  <For each={subs.subs()}>
+                    {sub => (
+                      <span class="flex items-center gap-1">
+                        <Checkbox
+                          checked={k.in_use.includes(sub.id)}
+                          disabled={busy() === k.id}
+                          onChange={on => void toggleAttach(k, sub, on)}
+                          label={<span class="text-foreground">{sub.id}</span>}
+                        />
+                        <Show when={k.in_use.includes(sub.id)}>
+                          <button
+                            type="button"
+                            class="text-faint hover:text-foreground"
+                            title={t('keys.copyLinkFor', { id: sub.id })}
+                            aria-label={t('keys.copyLinkFor', { id: sub.id })}
+                            onClick={() => void copyLink(k, sub.id)}
+                          >
+                            <IconClipboard size={11} class="inline" />
+                          </button>
+                        </Show>
+                      </span>
                     )}
                   </For>
                 </Show>

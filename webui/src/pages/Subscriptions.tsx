@@ -8,7 +8,9 @@ import {
   modal, toast,
 } from 'cyrene-ui'
 import type { DeliveryTarget } from '@/lib/sublinks'
-import { SubscriptionEditor } from '@/components/subscriptions/SubscriptionEditor'
+import { SourcesModal } from '@/components/subscriptions/SourcesModal'
+import { PipelineModal } from '@/components/subscriptions/PipelineModal'
+import { KeysModal } from '@/components/subscriptions/KeysModal'
 import { SubscriptionCard } from '@/components/subscriptions/SubscriptionCard'
 import { DeliveryModal } from '@/components/subscriptions/DeliveryModal'
 import { NodePreviewModal } from '@/components/subscriptions/NodePreviewModal'
@@ -19,8 +21,13 @@ const Subscriptions: Component = () => {
   const store = useSubscriptionsStore()
   const [params, setParams] = useSearchParams<{ new?: string; edit?: string }>()
 
-  const [editorOpen, setEditorOpen] = createSignal(false)
-  const [editing, setEditing] = createSignal<Subscription | null>(null)
+  // Three independent editors, one per concern: upstream sources, operator
+  // chain, delivery keys. Each carries the other two fields through untouched,
+  // so saving one never rewrites the others.
+  const [sourcesOpen, setSourcesOpen] = createSignal(false)
+  const [sourcesTarget, setSourcesTarget] = createSignal<Subscription | null>(null)
+  const [pipelineTarget, setPipelineTarget] = createSignal<Subscription | null>(null)
+  const [keysTarget, setKeysTarget] = createSignal<Subscription | null>(null)
   const [saving, setSaving] = createSignal(false)
   const [query, setQuery] = createSignal('')
   const [previewId, setPreviewId] = createSignal('')
@@ -34,8 +41,8 @@ const Subscriptions: Component = () => {
   // Open ?edit=<id> once subscriptions finish loading (e.g. deep-link from Home).
   createEffect(() => {
     const editId = params.edit
-    if (!editId || editorOpen()) return
-    if (store.byId(editId)) openEdit(editId)
+    if (!editId || sourcesOpen()) return
+    if (store.byId(editId)) openSources(editId)
   })
 
   // Account status (expiry/traffic) rides the node preview; fan it out once
@@ -46,22 +53,34 @@ const Subscriptions: Component = () => {
   }))
 
   const closeOverlays = () => {
-    setEditorOpen(false)
-    setEditing(null)
+    setSourcesOpen(false)
+    setSourcesTarget(null)
+    setPipelineTarget(null)
+    setKeysTarget(null)
     setPreviewId('')
     if (params.new !== undefined || params.edit) setParams({})
   }
 
   const openCreate = () => {
-    setEditing(null)
-    setEditorOpen(true)
+    setSourcesTarget(null)
+    setSourcesOpen(true)
   }
 
-  const openEdit = (id: string) => {
+  const openSources = (id: string) => {
     const sub = store.byId(id)
     if (!sub) return
-    setEditing(sub)
-    setEditorOpen(true)
+    setSourcesTarget(sub)
+    setSourcesOpen(true)
+  }
+
+  const openPipeline = (id: string) => {
+    const sub = store.byId(id)
+    if (sub) setPipelineTarget(sub)
+  }
+
+  const openKeys = (id: string) => {
+    const sub = store.byId(id)
+    if (sub) setKeysTarget(sub)
   }
 
   const filtered = createMemo(() => {
@@ -155,7 +174,9 @@ const Subscriptions: Component = () => {
                   <SubscriptionCard
                     sub={sub}
                     onPreview={id => { setPreviewId(id); void store.runPreview(id) }}
-                    onEdit={openEdit}
+                    onSources={openSources}
+                    onPipeline={openPipeline}
+                    onKeys={openKeys}
                     onToggleEnabled={toggleEnabled}
                     onRemove={remove}
                     onDelivery={(s, target) => setDelivery({ sub: s, target })}
@@ -172,10 +193,26 @@ const Subscriptions: Component = () => {
       </Show>
       </div>
 
-      <SubscriptionEditor
-        open={editorOpen()}
-        initial={editing()}
+      <SourcesModal
+        open={sourcesOpen()}
+        initial={sourcesTarget()}
         knownIds={store.subs().map(s => s.id)}
+        saving={saving()}
+        onClose={closeOverlays}
+        onSubmit={submit}
+      />
+
+      <PipelineModal
+        open={!!pipelineTarget()}
+        sub={pipelineTarget()}
+        saving={saving()}
+        onClose={closeOverlays}
+        onSubmit={submit}
+      />
+
+      <KeysModal
+        open={!!keysTarget()}
+        sub={keysTarget()}
         saving={saving()}
         onClose={closeOverlays}
         onSubmit={submit}
