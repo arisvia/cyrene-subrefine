@@ -19,7 +19,7 @@
       {
         "type": "fakeip",
         "tag": "remote",
-        "inet4_range": "198.18.0.0/16",
+        "inet4_range": "198.20.0.0/16",
         "inet6_range": "2001:db8::/32"
       }
     ],
@@ -200,22 +200,74 @@
       "type": "selector",
       "tag": "AI",
       "outbounds": [
+        "Available",
         "US",
         "SG",
         "JP",
         "HK",
-        "Available"
+        "TW",
+        "KR",
+        "EU"
       ]
     },
     {
       "type": "selector",
-      "tag": "Google",
+      "tag": "PayPal",
       "outbounds": [
+        "Available",
         "US",
         "SG",
         "JP",
         "HK",
-        "Available"
+        "TW",
+        "KR",
+        "EU"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "Spotify",
+      "outbounds": [
+        "Available",
+        "US",
+        "SG",
+        "JP",
+        "HK",
+        "TW",
+        "KR",
+        "EU"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "TikTok",
+      "outbounds": [
+        "Available",
+        "US",
+        "SG",
+        "JP",
+        "HK",
+        "TW",
+        "KR",
+        "EU"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "Bahamut",
+      "outbounds": [
+        "Bypass",
+        "TW",
+        "HK"
+      ]
+    },
+    {
+      "type": "selector",
+      "tag": "BiliBili",
+      "outbounds": [
+        "Bypass",
+        "TW",
+        "HK"
       ]
     },
     {
@@ -226,9 +278,26 @@
         "US",
         "SG",
         "JP",
-        "HK"
+        "HK",
+        "TW",
+        "KR",
+        "EU"
       ],
       "default": "US"
+    },
+    {
+      "type": "selector",
+      "tag": "Google",
+      "outbounds": [
+        "Available",
+        "US",
+        "SG",
+        "JP",
+        "HK",
+        "TW",
+        "KR",
+        "EU"
+      ]
     },
     {
       "type": "selector",
@@ -246,16 +315,6 @@
         "action": "sniff"
       },
       {
-        "type": "logical",
-        "mode": "or",
-        "rules": [
-          {
-            "protocol": "dns"
-          },
-          {
-            "port": 53
-          }
-        ],
         "action": "hijack-dns"
       },
       {
@@ -275,16 +334,11 @@
         "action": "reject"
       },
       {
-        "type": "logical",
-        "mode": "or",
-        "rules": [
-          {
-            "port": 853
-          },
-          {
-            "protocol": "stun"
-          }
-        ],
+        "port": 853,
+        "action": "reject"
+      },
+      {
+        "protocol": "stun",
         "action": "reject"
       },
       {
@@ -292,8 +346,32 @@
         "outbound": "AI"
       },
       {
-        "rule_set": "google",
-        "outbound": "Google"
+        "rule_set": [
+          "microsoft@cn",
+          "apple-cn",
+          "category-games@cn"
+        ],
+        "outbound": "Bypass"
+      },
+      {
+        "rule_set": "paypal",
+        "outbound": "PayPal"
+      },
+      {
+        "rule_set": "spotify",
+        "outbound": "Spotify"
+      },
+      {
+        "rule_set": "tiktok",
+        "outbound": "TikTok"
+      },
+      {
+        "rule_set": "bahamut",
+        "outbound": "Bahamut"
+      },
+      {
+        "rule_set": "bilibili",
+        "outbound": "BiliBili"
       },
       {
         "rule_set": [
@@ -304,6 +382,10 @@
         "outbound": "Media"
       },
       {
+        "rule_set": "google",
+        "outbound": "Google"
+      },
+      {
         "rule_set": "geolocation-!cn",
         "outbound": "Available"
       },
@@ -312,17 +394,10 @@
         "outbound": "Bypass"
       },
       {
-        "type": "logical",
-        "mode": "and",
-        "rules": [
-          {
-            "rule_set": "geoip-cn"
-          },
-          {
-            "rule_set": "geolocation-!cn",
-            "invert": true
-          }
-        ],
+        "rule_set": "geoip-cn",
+        "outbound": "Bypass"
+      },
+      {
         "outbound": "Bypass"
       }
     ],
@@ -354,8 +429,43 @@
       },
       {
         "type": "remote",
-        "tag": "google",
-        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/google.srs"
+        "tag": "microsoft@cn",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/microsoft@cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "apple-cn",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/apple-cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "category-games@cn",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-games@cn.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "paypal",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/paypal.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "spotify",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/spotify.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "tiktok",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/tiktok.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "bahamut",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/bahamut.srs"
+      },
+      {
+        "type": "remote",
+        "tag": "bilibili",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/bilibili.srs"
       },
       {
         "type": "remote",
@@ -374,6 +484,11 @@
       },
       {
         "type": "remote",
+        "tag": "google",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/google.srs"
+      },
+      {
+        "type": "remote",
         "tag": "geosite-cn",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs"
       },
@@ -384,7 +499,14 @@
       }
     ],
     "final": "Available",
-    "auto_detect_interface": true
+    "auto_detect_interface": true,
+    "default_mark": "0xff",
+    "$platform": {
+      "default_mark": [
+        "linux",
+        "openwrt"
+      ]
+    }
   },
   "experimental": {
     "cache_file": {
@@ -393,7 +515,7 @@
       "store_dns": true
     },
     "clash_api": {
-      "external_controller": ":9090",
+      "external_controller": "127.0.0.1:9090",
       "external_ui": "ui",
       "external_ui_download_url": "https://github.com/Zephyruso/zashboard/releases/latest/download/dist-pingfang-only.zip"
     }

@@ -1,10 +1,3 @@
-# mihomo full-config template. The @cyrene-subrefine entry in `proxies` is the
-# injection marker: delivered nodes are spliced in place, and the
-# include-all/filter groups pick them up automatically. The listener keys
-# (mixed-port / tun / tproxy-port) are kept or dropped per the delivery
-# options, so this one file serves every combination. No device-specific
-# secrets belong here — add your own WARP/egress as ordinary proxies if you
-# have them, but a shared template must not carry anyone's private keys.
 ipv6: true
 mixed-port: 7890
 tproxy-port: 9000
@@ -23,17 +16,17 @@ geox-url:
 profile:
   store-selected: true
   store-fake-ip: true
-external-controller: :9090
+external-controller: 127.0.0.1:9090
 external-ui: ui
 external-ui-url: https://github.com/Zephyruso/zashboard/releases/latest/download/dist-pingfang-only.zip
 dns:
   enable: true
   listen: :1053
   ipv6: true
-  prefer-h3: true
+  prefer-h3: false
   respect-rules: true
   enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.0/16
+  fake-ip-range: 198.20.0.0/16
   fake-ip-range6: fdfe:dcba:9876::/64
   fake-ip-filter-mode: blacklist
   cache-size: 2048
@@ -66,20 +59,12 @@ dns:
   nameserver:
   - https://223.5.5.5/dns-query
   - https://doh.pub/dns-query
-  - https://120.53.53.53/dns-query
   - 223.5.5.5
-  - 119.29.29.29
   nameserver-policy:
     rule-set:Private,GeositeCN:
     - https://223.5.5.5/dns-query
     - 223.5.5.5
     rule-set:GeolocationNotCN:
-    - https://1.1.1.1/dns-query#Available
-    - https://dns.google/dns-query#Available
-    rule-set:AI:
-    - https://1.1.1.1/dns-query#Available
-    - https://dns.google/dns-query#Available
-    rule-set:Google:
     - https://1.1.1.1/dns-query#Available
     - https://dns.google/dns-query#Available
 tun:
@@ -95,8 +80,6 @@ tun:
   udp-timeout: 300
   route-exclude-address:
   - 224.0.0.0/3
-  - 239.255.255.250/32
-  - 255.255.255.255/32
 sniffer:
   enable: true
   sniff:
@@ -153,6 +136,7 @@ proxy-groups:
 - name: AI
   type: select
   proxies:
+  - Available
   - US
   - SG
   - JP
@@ -160,21 +144,8 @@ proxy-groups:
   - TW
   - KR
   - EU
-  - Available
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/AI.png
-- name: Google
-  type: select
-  proxies:
-  - US
-  - SG
-  - JP
-  - HK
-  - TW
-  - KR
-  - EU
-  - Available
-  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Google_Search.png
-- name: Media
+- name: PayPal
   type: select
   proxies:
   - Available
@@ -185,19 +156,7 @@ proxy-groups:
   - TW
   - KR
   - EU
-  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Media.png
-- name: TikTok
-  type: select
-  proxies:
-  - Available
-  - US
-  - SG
-  - JP
-  - HK
-  - TW
-  - KR
-  - EU
-  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/TikTok.png
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/PayPal
 - name: Spotify
   type: select
   proxies:
@@ -210,6 +169,56 @@ proxy-groups:
   - KR
   - EU
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Spotify.png
+- name: TikTok
+  type: select
+  proxies:
+  - Available
+  - US
+  - SG
+  - JP
+  - HK
+  - TW
+  - KR
+  - EU
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/TikTok.png
+- name: Bahamut
+  type: select
+  proxies:
+  - Bypass
+  - TW
+  - HK
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Bahamut
+- name: BiliBili
+  type: select
+  proxies:
+  - Bypass
+  - TW
+  - HK
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/bilibili
+- name: Media
+  type: select
+  proxies:
+  - Available
+  - US
+  - SG
+  - JP
+  - HK
+  - TW
+  - KR
+  - EU
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Media.png
+- name: Google
+  type: select
+  proxies:
+  - Available
+  - US
+  - SG
+  - JP
+  - HK
+  - TW
+  - KR
+  - EU
+  icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Google_Search.png
 - name: Bypass
   type: select
   proxies:
@@ -233,7 +242,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: Auto
   lazy: false
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Auto.png
@@ -241,7 +250,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: HK
   filter: (?i)(🇭🇰|香港|港|HK|Hong)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Hong_Kong.png
@@ -249,7 +258,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: TW
   filter: (?i)(🇹🇼|台湾|台灣|台|TW|Tai)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Taiwan.png
@@ -257,7 +266,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: JP
   filter: (?i)(🇯🇵|日本|川日|东京|東京|大阪|泉日|埼玉|沪日|深日|JP|Japan)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Japan.png
@@ -265,7 +274,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: KR
   filter: (?i)(🇰🇷|韩国|韓国|韓國|首尔|首爾|韩|韓|KR|KOR|Korea)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Korea.png
@@ -273,7 +282,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: US
   filter: (?i)(🇺🇸|美国|美國|美西|美东|美東|波特兰|波特蘭|达拉斯|達拉斯|俄勒冈|俄勒岡|凤凰城|鳳凰城|费利蒙|硅谷|矽谷|拉斯维加斯|拉斯維加斯|洛杉矶|洛杉磯|圣何塞|聖何塞|圣克拉拉|西雅图|西雅圖|芝加哥|纽约|紐約|US|USA|United States)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/United_States.png
@@ -281,7 +290,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: SG
   filter: (?i)(🇸🇬|新加坡|坡|狮城|獅城|SG|SGP|Singapore)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Singapore.png
@@ -289,7 +298,7 @@ proxy-groups:
   url: https://www.gstatic.com/generate_204
   include-all: true
   tolerance: 50
-  interval: 600
+  interval: 86400
   name: EU
   filter: (?i)(🇩🇪|🇬🇧|🇫🇷|🇳🇱|🇪🇺|德国|德國|法兰克福|法蘭克福|英国|英國|伦敦|倫敦|法国|法國|巴黎|荷兰|荷蘭|阿姆斯特丹|DE|DEU|Germany|Frankfurt|UK|GB|GBR|United Kingdom|Britain|London|FR|FRA|France|Paris|NL|NLD|Netherlands|Amsterdam)
   icon: https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/European_Union.png
@@ -304,12 +313,15 @@ rules:
 - RULE-SET,MicrosoftCN,Bypass
 - RULE-SET,AppleCN,Bypass
 - RULE-SET,GameCN,Bypass
-- RULE-SET,Google,Google
+- RULE-SET,PayPal,PayPal
+- RULE-SET,Spotify,Spotify
+- RULE-SET,TikTok,TikTok
+- RULE-SET,Bahamut,Bahamut
+- RULE-SET,BiliBili,BiliBili
 - RULE-SET,Netflix,Media
 - RULE-SET,HBO,Media
 - RULE-SET,PrimeVideo,Media
-- RULE-SET,TikTok,TikTok
-- RULE-SET,Spotify,Spotify
+- RULE-SET,Google,Google
 - RULE-SET,GeolocationNotCN,Available
 - RULE-SET,GeositeCN,Bypass
 - GEOIP,CN,Bypass,no-resolve
@@ -321,12 +333,6 @@ rule-providers:
     format: mrs
     interval: 86400
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/private.mrs
-  Ads:
-    type: http
-    behavior: domain
-    format: mrs
-    interval: 86400
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs
   GeolocationNotCN:
     type: http
     behavior: domain
@@ -357,12 +363,36 @@ rule-providers:
     format: mrs
     interval: 86400
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-games@cn.mrs
-  Google:
+  PayPal:
     type: http
     behavior: domain
     format: mrs
     interval: 86400
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/paypal.mrs
+  Spotify:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/spotify.mrs
+  TikTok:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/tiktok.mrs
+  Bahamut:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/bahamut.mrs
+  BiliBili:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/bilibili.mrs
   Netflix:
     type: http
     behavior: domain
@@ -381,21 +411,21 @@ rule-providers:
     format: mrs
     interval: 86400
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/primevideo.mrs
-  TikTok:
+  Google:
     type: http
     behavior: domain
     format: mrs
     interval: 86400
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/tiktok.mrs
-  Spotify:
-    type: http
-    behavior: domain
-    format: mrs
-    interval: 86400
-    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/spotify.mrs
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/google.mrs
   GeositeCN:
     type: http
     behavior: domain
     format: mrs
     interval: 86400
     url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/cn.mrs
+  Ads:
+    type: http
+    behavior: domain
+    format: mrs
+    interval: 86400
+    url: https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs
